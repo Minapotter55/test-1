@@ -12,12 +12,14 @@
     { id: 'edu', kind: 'expense', name: 'تعليم وشغل', icon: '📚', color: '#37B4F0', keywords: ['كورس', 'كورسات', 'كتاب', 'كتب', 'دروس', 'درس', 'مدرسه', 'جامعه', 'مصاريف دراسيه', 'ورق', 'طباعه', 'تصوير ورق', 'ادوات مكتبيه', 'اعلان', 'اعلانات', 'دومين', 'استضافه', 'سيرفر'] },
     { id: 'gifts', kind: 'expense', name: 'هدايا وعيلة', icon: '🎁', color: '#C2410C', keywords: ['هديه', 'هدايا', 'عيديه', 'صدقه', 'زكاه', 'تبرع', 'نقطه', 'فرح', 'عزا', 'ماما', 'بابا', 'اخويا', 'اختي', 'مراتي', 'جوزي', 'العيال', 'الولاد', 'مصروف'] },
     { id: 'transfer_out', kind: 'expense', name: 'تحويلات لناس', icon: '📤', color: '#5B6B82', keywords: ['حولت ل', 'حولتله', 'حولتلها', 'تحويل لـ', 'سلف', 'سلفه', 'دين', 'سددت'] },
+    { id: 'gameya', kind: 'expense', name: 'جمعية', icon: '🤝', color: '#0F9D8A', keywords: ['جمعيه', 'الجمعيه', 'قسط الجمعيه'] },
     { id: 'other', kind: 'expense', name: 'تاني', icon: '📦', color: '#7A8BA8', keywords: [], fallback: true },
     { id: 'salary', kind: 'income', name: 'مرتب', icon: '💼', color: '#2BA84A', keywords: ['مرتب', 'المرتب', 'راتب', 'قبضت', 'قبض'] },
     { id: 'freelance', kind: 'income', name: 'شغل حر وعملاء', icon: '🧑‍💻', color: '#0866FF', keywords: ['عميل', 'العميل', 'فريلانس', 'مشروع', 'شغل', 'دفعه', 'مقدم', 'باقي حساب'] },
     { id: 'gift_in', kind: 'income', name: 'هدايا', icon: '🎉', color: '#E0457B', keywords: ['هديه', 'عيديه', 'مكافاه', 'بونص'] },
     { id: 'transfer_in', kind: 'income', name: 'تحويلات جاتلي', icon: '📥', color: '#00A3A3', keywords: ['حولي', 'حولولي', 'اتحولي', 'بعتلي', 'بعتولي', 'رجعلي', 'رجعولي'] },
     { id: 'refund', kind: 'income', name: 'فلوس رجعت', icon: '↩️', color: '#37B4F0', keywords: ['استرداد', 'مرتجع', 'refund'] },
+    { id: 'gameya_in', kind: 'income', name: 'قبض جمعية', icon: '🤝', color: '#0F9D8A', keywords: ['قبضت الجمعيه', 'قبض الجمعيه'] },
     { id: 'other_in', kind: 'income', name: 'دخل تاني', icon: '💰', color: '#7A8BA8', keywords: [], fallback: true }
   ];
   const accounts = [

@@ -38,7 +38,8 @@
       txns: [],
       budget: { monthly: 0 },
       settings: { theme: 'system', defaultAccount: 'cash', currency: 'ج.م', voiceLang: 'ar-EG', autoSave: true, sms: clone(SMS_DEFAULTS), notify: clone(NOTIFY_DEFAULTS) },
-      smsSeen: [], smsRules: [], smsPending: []
+      smsSeen: [], smsRules: [], smsPending: [],
+      debts: [], gameyas: [], goals: [], catBudgets: {}
     };
   }
   function load() {
@@ -64,6 +65,7 @@
     d.smsSeen = d.smsSeen || [];
     d.smsRules = d.smsRules || [];
     d.smsPending = d.smsPending || [];
+    d.debts = d.debts || []; d.gameyas = d.gameyas || []; d.goals = d.goals || []; d.catBudgets = d.catBudgets || {};
     d.settings.sms.senderMap = d.settings.sms.senderMap || {};
     d.settings.sms.senderNames = d.settings.sms.senderNames || {};
     d.settings.sms.hiddenSenders = d.settings.sms.hiddenSenders || [];
@@ -153,7 +155,7 @@
   function go(v) {
     view = v; sel = null;
     $$('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
-    ['home', 'tx', 'acc', 'set'].forEach(k => { $('#v-' + k).hidden = k !== v; });
+    ['home', 'tx', 'acc', 'plan', 'set'].forEach(k => { $('#v-' + k).hidden = k !== v; });
     $('#monthNav').style.visibility = (v === 'home' || v === 'tx') ? 'visible' : 'hidden';
     render();
     window.scrollTo({ top: 0 });
@@ -167,6 +169,7 @@
     if (view === 'home') renderHome();
     if (view === 'tx') renderTx();
     if (view === 'acc') renderAcc();
+    if (view === 'plan') renderPlan();
     if (view === 'set') renderSet();
   }
 
@@ -235,7 +238,7 @@
     // الصرف حسب التصنيف
     const cats = Object.entries(byCat).map(([id, v]) => ({ id, c: catById(id) || { name: 'محذوف', color: '#7A8BA8', icon: '•' }, v })).sort((a, b) => b.v - a.v);
     html += `<div class="card">
-      <div class="card-head"><h2>صرفت على إيه؟</h2><span class="sub">${MONTHS[cur.m]}</span></div>
+      <div class="card-head"><h2>صرفت على إيه؟</h2><button class="link" id="openReport">تقرير ${MONTHS[cur.m]}</button></div>
       ${cats.length ? `<div class="donut-wrap">${donut(cats, spent)}<div class="legend">${cats.slice(0, 7).map(x => `<div class="legend-row" data-legend-cat="${esc(x.id)}" role="button" tabindex="0"><span class="sw" style="background:${x.c.color}"></span><span class="nm">${esc(x.c.icon)} ${esc(x.c.name)}</span><span><span class="num">${fmt(x.v)}</span> <span class="pc num">${Math.round(x.v / spent * 100)}%</span></span></div>`).join('')}</div></div>` : `<div class="hint">مفيش مصاريف في الشهر ده.</div>`}
     </div>`;
 
@@ -254,6 +257,7 @@
     const demo = $('#loadDemo', el); if (demo) demo.addEventListener('click', loadDemo);
     const pend = $('#pendOpen', el); if (pend) pend.addEventListener('click', pendingSheet);
     const all = $('#seeAll', el); if (all) all.addEventListener('click', () => go('tx'));
+    const rpt = $('#openReport', el); if (rpt) rpt.addEventListener('click', () => monthReport());
     $$('[data-tx]', el).forEach(b => b.addEventListener('click', () => openTxSheet(S.txns.find(t => t.id === b.dataset.tx))));
     $$('[data-acc]', el).forEach(b => b.addEventListener('click', () => openAccDetails(b.dataset.acc)));
     $$('[data-legend-cat]', el).forEach(b => b.addEventListener('click', () => { txFilter = { type: 'expense', acc: '', cat: b.dataset.legendCat, q: '' }; go('tx'); }));
@@ -421,11 +425,13 @@
           <span class="tx-main"><div class="tx-t">${esc(a.name)}</div><div class="tx-s">${(sp => sp ? `صرفت منه ${fmt(sp)} في ${MONTHS[cur.m]}` : `مصرفتش منه حاجة في ${MONTHS[cur.m]}`)(S.txns.filter(t => inMonth(t) && t.type === 'expense' && t.accountId === a.id).reduce((x, t) => x + t.amount, 0))}${a.id === S.settings.defaultAccount ? ' · الافتراضي' : ''}</div></span>
           <span class="tx-a num">${fmt(balance(a.id))}</span></button>`).join('')}</div>
       </div>
+      <div class="actions"><button class="btn" id="cashCount">عدّ الكاش اللي معاك</button></div>
       <div class="actions"><button class="btn primary" id="addAcc">+ حساب جديد</button><button class="btn" id="doTransfer">⇄ تحويل بين حساباتك</button></div>
       <p class="hint">الرصيد = الرصيد الافتتاحي + الدخل − المصاريف ± التحويلات. عدّل الرصيد الافتتاحي لو عايز الرقم يطابق اللي معاك فعلاً.</p>`;
     $$('[data-edit-acc]', el).forEach(b => b.addEventListener('click', () => openAccDetails(b.dataset.editAcc)));
     $('#addAcc', el).addEventListener('click', () => openAccSheet(null));
     $('#doTransfer', el).addEventListener('click', () => openTxSheet({ type: 'transfer' }));
+    $('#cashCount', el).addEventListener('click', cashCountSheet);
   }
   // تفاصيل الحساب: صرفت منه على إيه في الشهر، وآخر عملياته
   function openAccDetails(accId, ym) {
@@ -569,6 +575,7 @@
           <div class="field"><label for="fNote">ملاحظة</label><input class="input" id="fNote" value="${esc(d.note)}" placeholder="مثلاً: غدا مع الشغل"></div>
         </div>
         ${d.sms ? `<div class="field"><span class="lbl">الرسالة اللي اتسجلت منها</span><div class="sms-box">${esc(d.sms)}</div></div>` : ''}
+        ${!isNew && ((d.type === 'expense' && d.categoryId === 'transfer_out') || (d.type === 'income' && d.categoryId === 'transfer_in')) && !S.debts.some(x => x.txnId === d.id || (x.payments || []).some(p => p.txnId === d.id)) ? `<div class="actions"><button class="btn small" id="fDebt">${d.type === 'expense' ? 'دي سلفة اديتها؟' : 'دي سلفة خدتها؟'}</button></div>` : ''}
         <div class="actions">${isNew ? '' : '<button class="btn danger" id="fDel">حذف</button>'}<button class="btn primary" id="fSave">${isNew ? 'حفظ' : 'حفظ التعديل'}</button></div>`;
       const sync = () => { d.amount = $('#fAmount', sh).value; d.accountId = $('#fAcc', sh).value; d.date = $('#fDate', sh).value || today(); d.note = $('#fNote', sh).value; if ($('#fTo', sh)) d.toAccountId = $('#fTo', sh).value; };
       $$('[data-type]', sh).forEach(b => b.onclick = () => { sync(); d.type = b.dataset.type; if (d.type === 'transfer' && (!d.toAccountId || d.toAccountId === d.accountId)) d.toAccountId = (S.accounts.find(a => a.id !== d.accountId) || {}).id; draw(sh); });
@@ -597,6 +604,8 @@
         save(); closeSheet(); render(); toast(isNew ? 'اتسجلت ✓' : 'اتعدلت ✓');
         opts.onSaved && opts.onSaved(rec);
       };
+      const asDebt = $('#fDebt', sh);
+      if (asDebt) asDebt.onclick = () => debtSheet(null, { dir: d.type === 'expense' ? 'lent' : 'borrowed', person: String(d.merchant || d.note || '').replace(/^تحويل (لـ|من) /, ''), amount: d.amount, date: d.date, txnId: d.id });
       const del = $('#fDel', sh);
       if (del) del.onclick = () => { const i = S.txns.findIndex(t => t.id === d.id); const [removed] = S.txns.splice(i, 1); save(); closeSheet(); render(); toast('اتحذفت', 'تراجع', () => { S.txns.push(removed); save(); render(); }); };
     };
@@ -725,6 +734,7 @@
 
   function handleText(text) {
     text = (text || '').trim(); if (!text) return;
+    if (voiceDebt(text)) return;
     if (window.MasroofySms && MasroofySms.looksLikeSms(text)) {
       const msg = { address: '', body: text, date: Date.now() };
       const check = analyzeSms(msg, { dry: true, pasted: true });
@@ -1538,6 +1548,15 @@
       if (pct >= 100 && !nt.sent.b100) { nt.sent.b100 = nt.sent.b80 = true; changed = true; notifyNow('عديت ميزانية الشهر', `صرفت ${fmt(spent)} من ${fmt(S.budget.monthly)} ${S.settings.currency}`); }
       else if (pct >= 80 && !nt.sent.b80) { nt.sent.b80 = true; changed = true; notifyNow(`صرفت ${Math.round(pct)}% من ميزانية الشهر`, `فاضل ${fmt(S.budget.monthly - spent)} ${S.settings.currency}`); }
     }
+    if (nt.budget) {
+      const by = monthSpentByCat(mon);
+      Object.entries(S.catBudgets || {}).forEach(([id, b]) => {
+        const c = catById(id); if (!c || !(b > 0)) return;
+        const v = by[id] || 0, pct = v / b * 100;
+        if (pct >= 100 && !nt.sent['c100_' + id]) { nt.sent['c100_' + id] = nt.sent['c80_' + id] = true; changed = true; notifyNow(`عديت ميزانية ${c.name}`, `صرفت ${fmt(v)} من ${fmt(b)} ${S.settings.currency}`); }
+        else if (pct >= 80 && !nt.sent['c80_' + id]) { nt.sent['c80_' + id] = true; changed = true; notifyNow(`${c.icon} ${c.name}: صرفت ${Math.round(pct)}% من ميزانيته`, `فاضل ${fmt(b - v)} ${S.settings.currency}`); }
+      });
+    }
     const since = nt.lastCheck || 0;
     const fresh = S.txns.filter(t => t.type === 'expense' && Date.parse(t.createdAt || 0) > since);
     if (nt.big > 0) fresh.filter(t => t.amount >= nt.big).slice(0, 3).forEach(t => {
@@ -1569,7 +1588,7 @@
     if (!isNative) return `<div class="card"><div class="card-head"><h2>التنبيهات</h2></div><p class="hint">التنبيهات شغالة على نسخة الأندرويد بس.</p></div>`;
     return `<div class="card"><div class="card-head"><h2>التنبيهات</h2><button class="btn small ${nt.enabled ? 'primary' : ''}" id="nMain">${nt.enabled ? 'شغّالة' : 'مقفولة'}</button></div>
       ${nt.enabled ? '' : '<p class="hint">شغّلها عشان يفكرك تسجل الكاش وينبهك لو قربت تخلص الميزانية.</p>'}
-      <div class="set-row"><div><div class="t">تنبيه الميزانية</div><div class="d">${S.budget.monthly > 0 ? 'لما توصل 80% ولما تعدّيها' : 'حط ميزانية شهرية فوق الأول'}</div></div><button class="btn small ${nt.budget ? 'primary' : ''}" id="nBudget">${nt.budget ? 'شغّال' : 'مقفول'}</button></div>
+      <div class="set-row"><div><div class="t">تنبيه الميزانية</div><div class="d">${S.budget.monthly > 0 || Object.keys(S.catBudgets || {}).length ? 'الشهرية وكل تصنيف: لما توصل 80% ولما تعدّيها' : 'حط ميزانية شهرية فوق، أو ميزانية لكل تصنيف من «خططي»'}</div></div><button class="btn small ${nt.budget ? 'primary' : ''}" id="nBudget">${nt.budget ? 'شغّال' : 'مقفول'}</button></div>
       <div class="set-row"><div><div class="t">تنبيه المصروف الكبير</div><div class="d">أي مصروف أكبر من المبلغ ده. فاضي = مقفول</div></div><input class="input num mini" id="nBig" inputmode="decimal" placeholder="مثلاً 1000" value="${nt.big || ''}"></div>
       <div class="sec-title" style="border-top:0;padding-top:0">التذكيرات</div>
       ${nt.reminders.length ? nt.reminders.map(r => `<div class="card-row ${r.on ? '' : 'off'}"><div class="card-info"><div class="t">${esc(r.title)}</div><div class="d">${esc(reminderLabel(r))}${r.action === 'voice' ? ' · يفتح المايك' : ''}</div></div>
@@ -1649,6 +1668,369 @@
       };
       const del = $('#rmDel', sh);
       if (del) del.onclick = () => { nt.reminders = nt.reminders.filter(x => x.id !== r.id); save(); scheduleReminders(); closeSheet(); renderSet(); toast('اتمسح التذكير'); };
+    });
+    draw();
+  }
+
+  /* ---------- خططي: ميزانية التصنيفات، السلف، الجمعيات، الأهداف ---------- */
+  const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
+  const ymOf = d => d.slice(0, 7);
+  const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const ymDiff = (a, b) => { const [ay, am] = a.split('-').map(Number); const [by, bm] = b.split('-').map(Number); return (by - ay) * 12 + (bm - am); };
+  const ymLabel = ym => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  const numIn = v => parseFloat(MasroofyParser.wordsToNumbers(N(String(v || ''))).replace(/[^\d.]/g, '')) || 0;
+  const accOptsNone = (sel, noneLabel) => `<option value="">${esc(noneLabel)}</option>` + S.accounts.map(a => `<option value="${esc(a.id)}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+
+  function monthSpentByCat(ym) {
+    const o = {};
+    S.txns.forEach(t => { if (t.type === 'expense' && ymOf(t.date) === ym) o[t.categoryId] = (o[t.categoryId] || 0) + t.amount; });
+    return o;
+  }
+  function projection(ym, spent) {
+    const now = new Date(); const curYm = iso(now).slice(0, 7);
+    if (ym !== curYm) return null;
+    const d = now.getDate(); const dim = daysInMonth(now.getFullYear(), now.getMonth());
+    return d >= 3 ? spent / d * dim : null;
+  }
+  const debtPaid = d => (d.payments || []).reduce((x, p) => x + p.amount, 0);
+  const debtLeft = d => Math.max(0, d.amount - debtPaid(d));
+  // تسجيل حركه على حساب (اختياري) للسلف والجمعيات
+  function addTxn(type, amount, accountId, categoryId, note, date) {
+    if (!accountId) return null;
+    const t = { id: uid(), type, amount, categoryId, accountId, toAccountId: null, date: date || today(), note, createdAt: new Date().toISOString(), source: 'manual' };
+    S.txns.push(t); return t.id;
+  }
+
+  function renderPlan() {
+    const el = $('#v-plan');
+    const ym = iso(new Date()).slice(0, 7);
+    const spentBy = monthSpentByCat(ym);
+    const budgets = S.catBudgets || {};
+    const budgeted = S.categories.filter(c => c.kind === 'expense' && budgets[c.id] > 0);
+    const totalSpent = Object.values(spentBy).reduce((x, v) => x + v, 0);
+    const proj = projection(ym, totalSpent);
+    const open = S.debts.filter(d => debtLeft(d) > 0.009);
+    const lent = open.filter(d => d.dir === 'lent').reduce((x, d) => x + debtLeft(d), 0);
+    const owed = open.filter(d => d.dir === 'borrowed').reduce((x, d) => x + debtLeft(d), 0);
+    const closedN = S.debts.length - open.length;
+    const cur$ = esc(S.settings.currency);
+    const bar = (v, max, color) => `<span class="cb-track"><i style="width:${Math.min(100, max > 0 ? v / max * 100 : 0).toFixed(1)}%;background:${color}"></i></span>`;
+
+    el.innerHTML = `
+      <div class="card">
+        <div class="card-head"><h2>ميزانية التصنيفات</h2><button class="link" id="pbEdit">${budgeted.length ? 'عدّل' : '+ حط ميزانيات'}</button></div>
+        <div class="plan-sum"><div><div class="k">صرفت الشهر ده</div><div class="v num">${fmt(totalSpent)}</div></div>${proj ? `<div><div class="k">بالمعدل ده هتقفل الشهر على</div><div class="v num">${fmt(Math.round(proj))}</div></div>` : ''}</div>
+        ${budgeted.length ? budgeted.map(c => { const v = spentBy[c.id] || 0, b = budgets[c.id], pct = v / b * 100;
+          const p = projection(ym, v); const color = pct >= 100 ? 'var(--bad)' : pct >= 80 ? 'var(--warn)' : c.color;
+          return `<button class="cat-bar" data-pcat="${esc(c.id)}"><span class="cb-top"><span>${esc(c.icon)} ${esc(c.name)} <span class="cb-n">· ${Math.round(pct)}%</span></span><span><b class="num">${fmt(v)}</b> <span class="cb-n">من ${fmt(b)}</span></span></span>${bar(v, b, color)}
+            <span class="cb-n">${v > b ? `عديتها بـ ${fmt(v - b)}` : `فاضل ${fmt(b - v)}`}${p && p > b && v <= b ? ` · بالمعدل ده هتعديها بـ ${fmt(Math.round(p - b))}` : ''}</span></button>`; }).join('')
+          : '<p class="hint">حط حد لكل تصنيف (زي الأكل 3,000 والمواصلات 800) وهينبهك لما تقرب منه، ويقولك هتقفل الشهر على كام.</p>'}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>السلف</h2><button class="link" id="pdAdd">+ سلفة</button></div>
+        <div class="plan-sum"><div><div class="k">ليك عند الناس</div><div class="v num" style="color:var(--good)">${fmt(lent)}</div></div><div><div class="k">عليك للناس</div><div class="v num" style="color:var(--bad)">${fmt(owed)}</div></div></div>
+        ${open.length ? `<div class="list">${open.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999')).map(d => {
+          const late = d.due && d.due < today();
+          return `<button class="tx" data-debt="${esc(d.id)}"><span class="tx-ic" style="background:color-mix(in srgb, ${d.dir === 'lent' ? 'var(--good)' : 'var(--bad)'} 14%, var(--surface))">${d.dir === 'lent' ? '📤' : '📥'}</span>
+            <span class="tx-main"><div class="tx-t">${esc(d.person)}</div><div class="tx-s">${d.dir === 'lent' ? 'سلفته' : 'سلّفني'} ${fmt(d.amount)}${debtPaid(d) ? ` · رجع ${fmt(debtPaid(d))}` : ''}${d.due ? ` · ${late ? '⚠️ ميعادها فات ' : 'ميعادها '}${esc(dayLabel(d.due))}` : ''}</div></span>
+            <span class="tx-a num" style="color:${d.dir === 'lent' ? 'var(--good)' : 'var(--bad)'}">${fmt(debtLeft(d))}</span></button>`; }).join('')}</div>`
+          : '<p class="hint">مفيش سلف مفتوحة. سجّل بالصوت: «سلفت أحمد 500» أو «استلفت من محمد 300».</p>'}
+        ${closedN ? `<button class="link" id="pdClosed">${closedN} سلفة اتقفلت</button>` : ''}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>الجمعيات</h2><button class="link" id="pgAdd">+ جمعية</button></div>
+        ${S.gameyas.length ? S.gameyas.map(g => {
+          const idx = ymDiff(g.start, ym) + 1; const total = g.monthly * g.count;
+          const paidN = (g.prePaid || 0) + Object.keys(g.paid || {}).length; const turnYm = ymAdd(g.start, g.myTurn - 1);
+          const status = idx < 1 ? `بتبدأ ${ymLabel(g.start)}` : idx > g.count ? 'خلصت' : `الشهر ${idx} من ${g.count}`;
+          const paidThis = g.paid && g.paid[ym];
+          return `<div class="gam">
+            <div class="gam-top"><div><div class="tx-t">🤝 ${esc(g.name)}</div><div class="tx-s">${status} · القسط ${fmt(g.monthly)} · دورك ${ymLabel(turnYm)}${g.received ? ' ✓ قبضت' : ''}</div></div><button class="icon-btn sm" data-gedit="${esc(g.id)}" aria-label="تعديل">✎</button></div>
+            ${bar(paidN, g.count, 'var(--blue)')}
+            <div class="tx-s">دفعت ${paidN} من ${g.count} قسط (${fmt(paidN * g.monthly)} من ${fmt(total)})</div>
+            <div class="actions">${idx >= 1 && idx <= g.count ? (paidThis ? `<span class="pill">قسط ${MONTHS[new Date().getMonth()]} اتدفع ✓</span>` : `<button class="btn small primary" data-gpay="${esc(g.id)}">ادفع قسط الشهر</button>`) : ''}
+              ${!g.received && idx >= g.myTurn ? `<button class="btn small" data-grecv="${esc(g.id)}">قبضت ${fmt(total)}</button>` : ''}</div>
+          </div>`; }).join('')
+          : '<p class="hint">سجّل جمعيتك: القسط، عدد الشهور، ودورك. هيفكرك بالقسط ويقولك دورك إمتى.</p>'}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>أهداف الادخار</h2><button class="link" id="poAdd">+ هدف</button></div>
+        ${S.goals.length ? S.goals.map(g => { const pct = g.target > 0 ? g.saved / g.target * 100 : 0;
+          const monthsLeft = g.deadline ? Math.max(1, ymDiff(ym, ymOf(g.deadline)) + 1) : 0; const need = Math.max(0, g.target - g.saved);
+          return `<button class="cat-bar" data-goal="${esc(g.id)}"><span class="cb-top"><span>🎯 ${esc(g.name)} <span class="cb-n">· ${Math.round(pct)}%</span></span><span><b class="num">${fmt(g.saved)}</b> <span class="cb-n">من ${fmt(g.target)}</span></span></span>${bar(g.saved, g.target, 'var(--good)')}
+            <span class="cb-n">${need <= 0 ? 'وصلت للهدف 🎉' : `فاضل ${fmt(need)}${monthsLeft ? ` · محتاج تحوش ${fmt(Math.ceil(need / monthsLeft))} في الشهر لحد ${esc(ymLabel(ymOf(g.deadline)))}` : ''}`}</span></button>`; }).join('')
+          : '<p class="hint">عايز تحوش لحاجة؟ حط المبلغ والميعاد، وهيقولك محتاج تحوش كام كل شهر.</p>'}
+      </div>`;
+
+    $('#pbEdit', el).onclick = catBudgetSheet;
+    $$('[data-pcat]', el).forEach(b => b.onclick = () => { cur = { y: new Date().getFullYear(), m: new Date().getMonth() }; txFilter = { type: 'expense', acc: '', cat: b.dataset.pcat, q: '' }; go('tx'); });
+    $('#pdAdd', el).onclick = () => debtSheet(null);
+    $$('[data-debt]', el).forEach(b => b.onclick = () => debtSheet(S.debts.find(d => d.id === b.dataset.debt)));
+    const cl = $('#pdClosed', el); if (cl) cl.onclick = closedDebtsSheet;
+    $('#pgAdd', el).onclick = () => gameyaSheet(null);
+    $$('[data-gedit]', el).forEach(b => b.onclick = () => gameyaSheet(S.gameyas.find(g => g.id === b.dataset.gedit)));
+    $$('[data-gpay]', el).forEach(b => b.onclick = () => gameyaPay(S.gameyas.find(g => g.id === b.dataset.gpay)));
+    $$('[data-grecv]', el).forEach(b => b.onclick = () => gameyaReceive(S.gameyas.find(g => g.id === b.dataset.grecv)));
+    $('#poAdd', el).onclick = () => goalSheet(null);
+    $$('[data-goal]', el).forEach(b => b.onclick = () => goalSheet(S.goals.find(g => g.id === b.dataset.goal)));
+  }
+
+  function catBudgetSheet() {
+    const ym = iso(new Date()).slice(0, 7);
+    const spentBy = monthSpentByCat(ym);
+    const lastBy = monthSpentByCat(ymAdd(ym, -1));
+    openSheet(`<h3>ميزانية كل تصنيف في الشهر</h3>
+      <p class="hint">سيب الخانة فاضية لو مش عايز حد للتصنيف ده. جنب كل واحد اللي صرفته الشهر اللي فات عشان تقيس عليه.</p>
+      ${S.categories.filter(c => c.kind === 'expense').map(c => `<div class="set-row"><div><div class="t">${esc(c.icon)} ${esc(c.name)}</div><div class="d">الشهر ده ${fmt(spentBy[c.id] || 0)} · اللي فات ${fmt(lastBy[c.id] || 0)}</div></div>
+        <input class="input num mini" data-cb="${esc(c.id)}" inputmode="decimal" placeholder="بدون حد" value="${(S.catBudgets || {})[c.id] || ''}"></div>`).join('')}
+      <div class="actions"><button class="btn" id="cbNo">إلغاء</button><button class="btn primary" id="cbOk">حفظ</button></div>`, sh => {
+      $('#cbNo', sh).onclick = closeSheet;
+      $('#cbOk', sh).onclick = () => {
+        S.catBudgets = {};
+        $$('[data-cb]', sh).forEach(i => { const v = numIn(i.value); if (v > 0) S.catBudgets[i.dataset.cb] = v; });
+        save(); closeSheet(); render(); toast('اتحفظت الميزانيات ✓');
+      };
+    });
+  }
+
+  // ---------- السلف ----------
+  function debtSheet(debt, preset) {
+    const isNew = !debt;
+    const d = Object.assign({ dir: 'lent', person: '', amount: '', date: today(), due: '', note: '', accountId: S.settings.defaultAccount }, preset || {}, debt || {});
+    const draw = () => openSheet(`<h3>${isNew ? 'سلفة جديدة' : esc(d.person)}</h3>
+      ${isNew ? `<div class="field"><div class="seg"><button data-dir="lent" aria-pressed="${d.dir === 'lent'}">أنا سلّفت حد</button><button data-dir="borrowed" aria-pressed="${d.dir === 'borrowed'}">حد سلّفني</button></div></div>` : `<div class="plan-sum"><div><div class="k">${d.dir === 'lent' ? 'سلفته' : 'سلّفني'}</div><div class="v num">${fmt(d.amount)}</div></div><div><div class="k">${d.dir === 'lent' ? 'لسه عليه' : 'لسه عليك'}</div><div class="v num">${fmt(debtLeft(d))}</div></div></div>`}
+      <div class="row2"><div class="field"><label for="dPerson">الاسم</label><input class="input" id="dPerson" value="${esc(d.person)}" placeholder="مثلاً: أحمد"></div>
+        <div class="field"><label for="dAmount">المبلغ</label><input class="input num" id="dAmount" inputmode="decimal" value="${d.amount}" placeholder="0"></div></div>
+      <div class="row2"><div class="field"><label for="dDate">التاريخ</label><input class="input" type="date" id="dDate" value="${esc(d.date)}"></div>
+        <div class="field"><label for="dDue">ميعاد الرجوع (اختياري)</label><input class="input" type="date" id="dDue" value="${esc(d.due || '')}"></div></div>
+      <div class="field"><label for="dNote">ملاحظة</label><input class="input" id="dNote" value="${esc(d.note || '')}"></div>
+      ${isNew && !d.txnId ? `<div class="field"><label for="dAcc">${d.dir === 'lent' ? 'الفلوس طلعت من' : 'الفلوس دخلت على'}</label><select class="input" id="dAcc">${accOptsNone(d.accountId, 'متسجلهاش على حساب')}</select></div>` : ''}
+      ${!isNew && (d.payments || []).length ? `<div class="sec-title">اللي رجع</div>${d.payments.map(p => `<div class="set-row"><div><div class="t num">${fmt(p.amount)}</div><div class="d">${esc(dayLabel(p.date))}${p.accountId && accById(p.accountId) ? ' · ' + esc(accById(p.accountId).name) : ''}</div></div><button class="icon-btn sm no" data-pdel="${esc(p.id)}" aria-label="امسح الدفعة">✕</button></div>`).join('')}` : ''}
+      ${!isNew && debtLeft(d) > 0 ? `<div class="actions"><button class="btn primary" id="dPay">${d.dir === 'lent' ? 'رجّعلي جزء/كله' : 'رجّعت جزء/كله'}</button></div>` : ''}
+      <div class="actions">${isNew ? '' : '<button class="btn danger" id="dDel">امسح</button>'}<button class="btn ${isNew ? 'primary' : ''}" id="dSave">${isNew ? 'سجّل' : 'حفظ التعديل'}</button></div>`, sh => {
+      const sync = () => { d.person = $('#dPerson', sh).value.trim(); d.amount = $('#dAmount', sh).value; d.date = $('#dDate', sh).value || today(); d.due = $('#dDue', sh).value; d.note = $('#dNote', sh).value.trim(); if ($('#dAcc', sh)) d.accountId = $('#dAcc', sh).value; };
+      $$('[data-dir]', sh).forEach(b => b.onclick = () => { sync(); d.dir = b.dataset.dir; draw(); });
+      $('#dSave', sh).onclick = () => {
+        sync();
+        const amt = numIn(d.amount);
+        if (!d.person) { toast('اكتب الاسم'); return; }
+        if (!(amt > 0)) { toast('اكتب المبلغ'); return; }
+        if (isNew) {
+          const rec = { id: uid(), dir: d.dir, person: d.person, amount: amt, date: d.date, due: d.due || '', note: d.note, payments: [], createdAt: new Date().toISOString() };
+          rec.txnId = d.txnId || addTxn(d.dir === 'lent' ? 'expense' : 'income', amt, d.accountId, d.dir === 'lent' ? 'transfer_out' : 'transfer_in', (d.dir === 'lent' ? 'سلفة لـ ' : 'سلفة من ') + d.person, d.date);
+          S.debts.push(rec);
+        } else Object.assign(debt, { person: d.person, amount: amt, date: d.date, due: d.due || '', note: d.note });
+        save(); closeSheet(); render(); toast(isNew ? `اتسجلت السلفة ${d.dir === 'lent' ? 'لـ' : 'من'} ${esc(d.person)} ✓` : 'اتعدلت ✓');
+      };
+      const pay = $('#dPay', sh); if (pay) pay.onclick = () => debtPaySheet(debt);
+      $$('[data-pdel]', sh).forEach(b => b.onclick = () => { debt.payments = debt.payments.filter(p => p.id !== b.dataset.pdel); save(); debtSheet(debt); render(); });
+      const del = $('#dDel', sh);
+      if (del) del.onclick = async () => {
+        if (!(await confirmSheet(`تمسح سلفة ${debt.person}؟`, 'العمليات اللي اتسجلت على الحسابات بسببها هتفضل زي ما هي، وتقدر تمسحها من العمليات.', 'امسح'))) return;
+        S.debts = S.debts.filter(x => x.id !== debt.id); save(); render(); toast('اتمسحت السلفة');
+      };
+    });
+    draw();
+  }
+  function debtPaySheet(debt) {
+    const left = debtLeft(debt);
+    openSheet(`<h3>${debt.dir === 'lent' ? `${esc(debt.person)} رجّعلك` : `رجّعت لـ ${esc(debt.person)}`}</h3>
+      <div class="field"><label for="ppAmount">المبلغ (باقي ${fmt(left)})</label><input class="input amount-input" id="ppAmount" inputmode="decimal" value="${left}"></div>
+      <div class="row2"><div class="field"><label for="ppDate">التاريخ</label><input class="input" type="date" id="ppDate" value="${today()}"></div>
+        <div class="field"><label for="ppAcc">${debt.dir === 'lent' ? 'دخلت على' : 'طلعت من'}</label><select class="input" id="ppAcc">${accOptsNone(S.settings.defaultAccount, 'متسجلهاش على حساب')}</select></div></div>
+      <div class="actions"><button class="btn" id="ppNo">رجوع</button><button class="btn primary" id="ppOk">سجّل</button></div>`, sh => {
+      $('#ppNo', sh).onclick = () => debtSheet(debt);
+      $('#ppOk', sh).onclick = () => {
+        const amt = numIn($('#ppAmount', sh).value); if (!(amt > 0)) { toast('اكتب المبلغ'); return; }
+        const date = $('#ppDate', sh).value || today(); const acc = $('#ppAcc', sh).value;
+        const txnId = addTxn(debt.dir === 'lent' ? 'income' : 'expense', amt, acc, debt.dir === 'lent' ? 'transfer_in' : 'transfer_out', (debt.dir === 'lent' ? 'رجوع سلفة من ' : 'سداد سلفة لـ ') + debt.person, date);
+        debt.payments = debt.payments || []; debt.payments.push({ id: uid(), amount: amt, date, accountId: acc || null, txnId });
+        save(); closeSheet(); render();
+        toast(debtLeft(debt) <= 0.009 ? `السلفة مع ${esc(debt.person)} اتقفلت ✓` : `اتسجل · لسه ${fmt(debtLeft(debt))}`);
+      };
+    });
+  }
+  function closedDebtsSheet() {
+    const closed = S.debts.filter(d => debtLeft(d) <= 0.009);
+    openSheet(`<h3>سلف اتقفلت</h3><div class="list">${closed.map(d => `<button class="tx" data-debt="${esc(d.id)}"><span class="tx-ic">${d.dir === 'lent' ? '📤' : '📥'}</span><span class="tx-main"><div class="tx-t">${esc(d.person)}</div><div class="tx-s">${d.dir === 'lent' ? 'سلفته' : 'سلّفني'} · ${esc(dayLabel(d.date))}</div></span><span class="tx-a num">${fmt(d.amount)}</span></button>`).join('')}</div>`, sh => {
+      $$('[data-debt]', sh).forEach(b => b.onclick = () => debtSheet(S.debts.find(d => d.id === b.dataset.debt)));
+    });
+  }
+  // «سلفت أحمد 500» / «استلفت من محمد 300»
+  function voiceDebt(text) {
+    const t = N(text);
+    const lent = /(^|\s)(سلفت|سلفته|سلفتها|اديت سلفه|ادتله سلفه)(\s|$)/.test(t);
+    const borrowed = /(^|\s)(استلفت|اتسلفت|اقترضت|خدت سلفه|سلفني|سلفتني)(\s|$)/.test(t);
+    if (!lent && !borrowed) return false;
+    const conv = MasroofyParser.wordsToNumbers(t);
+    const m = conv.match(/\d+(?:\.\d+)?/);
+    const amount = m ? parseFloat(m[0]) : 0;
+    const drafts = MasroofyParser.parse(text, parseCtx());
+    const accHit = drafts[0] && drafts[0].accountId;
+    const accNames = S.accounts.flatMap(a => [a.name].concat(a.keywords || [])).map(N).filter(k => k.length > 1);
+    let rest = ' ' + conv.replace(/\d+(?:\.\d+)?/g, ' ') + ' ';
+    accNames.sort((a, b) => b.length - a.length).forEach(k => { rest = rest.split(' ' + k + ' ').join(' '); });
+    const stop = new Set(['سلفت', 'سلفته', 'سلفتها', 'اديت', 'ادتله', 'سلفه', 'استلفت', 'اتسلفت', 'اقترضت', 'خدت', 'سلفني', 'سلفتني', 'من', 'ل', 'لـ', 'جنيه', 'جنيهات', 'ج', 'انا', 'النهارده', 'امبارح', 'على', 'علي', 'ب', 'و']);
+    const personN = rest.split(/\s+/).filter(w => w && !stop.has(w)).map(w => w.replace(/^(ل|لل)(?=\S{3,})/, '')).slice(0, 3);
+    // نرجّع الاسم بكتابته الأصليه (أحمد مش احمد)
+    const orig = String(text).trim().split(/\s+/);
+    const person = personN.map(w => { const o = orig.find(x => N(x) === w || N(x).replace(/^(ل|لل)/, '') === w); return o ? o.replace(/^(ل|لل)(?=\S{3,})/, '') : w; }).join(' ');
+    const preset = { dir: lent ? 'lent' : 'borrowed', person, amount: amount || '', accountId: accHit || S.settings.defaultAccount };
+    if (!amount || !person) { debtSheet(null, preset); toast('كمّل بيانات السلفة'); return true; }
+    const rec = { id: uid(), dir: preset.dir, person, amount, date: today(), due: '', note: '', payments: [], createdAt: new Date().toISOString() };
+    rec.txnId = addTxn(lent ? 'expense' : 'income', amount, preset.accountId, lent ? 'transfer_out' : 'transfer_in', (lent ? 'سلفة لـ ' : 'سلفة من ') + person, today());
+    S.debts.push(rec); save(); render();
+    $('#smartInput').value = '';
+    const a = accById(preset.accountId);
+    toast(`${lent ? '📤 سلفة لـ' : '📥 سلفة من'} ${esc(person)} · <b class="num">${fmt(amount)}</b>${a ? ' · ' + esc(a.name) : ''} ✓`, 'عدّل', () => debtSheet(rec), 'تراجع', () => { S.debts = S.debts.filter(x => x !== rec); S.txns = S.txns.filter(x => x.id !== rec.txnId); save(); render(); toast('اتلغت'); });
+    return true;
+  }
+
+  // ---------- الجمعيات ----------
+  function gameyaSheet(g) {
+    const isNew = !g;
+    const d = Object.assign({ name: 'الجمعية', monthly: '', count: 10, start: iso(new Date()).slice(0, 7), myTurn: 1, accountId: S.settings.defaultAccount }, g || {});
+    openSheet(`<h3>${isNew ? 'جمعية جديدة' : 'تعديل الجمعية'}</h3>
+      <div class="row2"><div class="field"><label for="gName">الاسم</label><input class="input" id="gName" value="${esc(d.name)}"></div>
+        <div class="field"><label for="gMonthly">القسط الشهري</label><input class="input num" id="gMonthly" inputmode="decimal" value="${d.monthly}" placeholder="مثلاً 1000"></div></div>
+      <div class="row2"><div class="field"><label for="gCount">عدد الشهور</label><input class="input num" id="gCount" type="number" min="2" max="60" value="${d.count}"></div>
+        <div class="field"><label for="gTurn">دورك الشهر رقم</label><input class="input num" id="gTurn" type="number" min="1" max="60" value="${d.myTurn}"></div></div>
+      <div class="row2"><div class="field"><label for="gStart">بدأت شهر</label><input class="input" id="gStart" type="month" value="${esc(d.start)}"></div>
+        <div class="field"><label for="gAcc">القسط بيتدفع من</label><select class="input" id="gAcc">${accOptsNone(d.accountId, 'متسجلهاش على حساب')}</select></div></div>
+      <div class="field"><label for="gPre">دفعت كام قسط قبل الشهر ده؟</label><input class="input num" id="gPre" type="number" min="0" max="60" value="${g ? (g.prePaid || 0) : Math.max(0, ymDiff(d.start, iso(new Date()).slice(0, 7)))}"></div>
+      <p class="hint" id="gInfo"></p>
+      <div class="actions">${isNew ? '' : '<button class="btn danger" id="gDel">امسح</button>'}<button class="btn primary" id="gSave">حفظ</button></div>`, sh => {
+      const info = () => { const n = +$('#gCount', sh).value || 0, mo = numIn($('#gMonthly', sh).value), turn = +$('#gTurn', sh).value || 1, st = $('#gStart', sh).value || d.start;
+        $('#gInfo', sh).textContent = n && mo ? `هتقبض ${fmt(n * mo)} في ${ymLabel(ymAdd(st, turn - 1))}، وآخر قسط ${ymLabel(ymAdd(st, n - 1))}.` : ''; };
+      ['#gCount', '#gMonthly', '#gTurn', '#gStart'].forEach(s => $(s, sh).addEventListener('input', info)); info();
+      // لما تغيّر شهر البدايه، عدد الأقساط اللي فاتت يتظبط لوحده (لو جمعيه جديده)
+      if (!g) $('#gStart', sh).addEventListener('input', () => { $('#gPre', sh).value = Math.max(0, ymDiff($('#gStart', sh).value || d.start, iso(new Date()).slice(0, 7))); });
+      $('#gSave', sh).onclick = () => {
+        const rec = { name: $('#gName', sh).value.trim() || 'الجمعية', monthly: numIn($('#gMonthly', sh).value), count: Math.max(2, +$('#gCount', sh).value || 0), myTurn: Math.max(1, +$('#gTurn', sh).value || 1), start: $('#gStart', sh).value || d.start, accountId: $('#gAcc', sh).value, prePaid: Math.max(0, +$('#gPre', sh).value || 0) };
+        if (!(rec.monthly > 0)) { toast('اكتب القسط'); return; }
+        if (rec.myTurn > rec.count) { toast('دورك لازم يكون جوه عدد الشهور'); return; }
+        if (isNew) S.gameyas.push(Object.assign({ id: uid(), paid: {}, received: false }, rec)); else Object.assign(g, rec);
+        save(); closeSheet(); render(); toast('اتحفظت الجمعية ✓');
+      };
+      const del = $('#gDel', sh);
+      if (del) del.onclick = async () => { if (await confirmSheet(`تمسح «${g.name}»؟`, 'الأقساط اللي اتسجلت كمصاريف هتفضل في العمليات.', 'امسح')) { S.gameyas = S.gameyas.filter(x => x !== g); save(); render(); toast('اتمسحت'); } };
+    });
+  }
+  function gameyaPay(g) {
+    const ym = iso(new Date()).slice(0, 7);
+    g.paid = g.paid || {};
+    g.paid[ym] = addTxn('expense', g.monthly, g.accountId, 'gameya', `قسط ${g.name} (${ymLabel(ym)})`) || true;
+    save(); render(); toast(`اتدفع قسط ${esc(g.name)} ✓`, 'تراجع', () => { const id = g.paid[ym]; delete g.paid[ym]; S.txns = S.txns.filter(t => t.id !== id); save(); render(); });
+  }
+  function gameyaReceive(g) {
+    const total = g.monthly * g.count;
+    g.received = addTxn('income', total, g.accountId, 'gameya_in', `قبض ${g.name}`) || true;
+    save(); render(); toast(`مبروك 🎉 قبضت ${fmt(total)}`, 'تراجع', () => { const id = g.received; g.received = false; S.txns = S.txns.filter(t => t.id !== id); save(); render(); });
+  }
+
+  // ---------- الأهداف ----------
+  function goalSheet(g) {
+    const isNew = !g;
+    const d = Object.assign({ name: '', target: '', saved: 0, deadline: '' }, g || {});
+    openSheet(`<h3>${isNew ? 'هدف جديد' : esc(d.name)}</h3>
+      <div class="field"><label for="oName">بتحوش لإيه؟</label><input class="input" id="oName" value="${esc(d.name)}" placeholder="مثلاً: موبايل جديد، المصيف"></div>
+      <div class="row2"><div class="field"><label for="oTarget">المبلغ المطلوب</label><input class="input num" id="oTarget" inputmode="decimal" value="${d.target}"></div>
+        <div class="field"><label for="oDeadline">لحد إمتى (اختياري)</label><input class="input" id="oDeadline" type="date" value="${esc(d.deadline || '')}"></div></div>
+      ${isNew ? `<div class="field"><label for="oSaved">معاك فيه كام لحد دلوقتي</label><input class="input num" id="oSaved" inputmode="decimal" value=""></div>` : `
+        <div class="plan-sum"><div><div class="k">حوّشت</div><div class="v num">${fmt(d.saved)}</div></div><div><div class="k">فاضل</div><div class="v num">${fmt(Math.max(0, d.target - d.saved))}</div></div></div>
+        <div class="rule-add"><input class="input num" id="oMove" inputmode="decimal" placeholder="المبلغ"><button class="btn small primary" id="oAddM">+ حوّشت</button><button class="btn small" id="oSubM">− سحبت</button></div>`}
+      <div class="actions">${isNew ? '' : '<button class="btn danger" id="oDel">امسح</button>'}<button class="btn ${isNew ? 'primary' : ''}" id="oSave">${isNew ? 'ضيف الهدف' : 'حفظ التعديل'}</button></div>`, sh => {
+      $('#oSave', sh).onclick = () => {
+        const name = $('#oName', sh).value.trim(), target = numIn($('#oTarget', sh).value);
+        if (!name) { toast('اكتب الهدف'); return; } if (!(target > 0)) { toast('اكتب المبلغ المطلوب'); return; }
+        if (isNew) S.goals.push({ id: uid(), name, target, saved: numIn(($('#oSaved', sh) || {}).value), deadline: $('#oDeadline', sh).value });
+        else Object.assign(g, { name, target, deadline: $('#oDeadline', sh).value });
+        save(); closeSheet(); render(); toast('اتحفظ الهدف ✓');
+      };
+      const mv = sign => () => { const v = numIn($('#oMove', sh).value); if (!(v > 0)) { toast('اكتب المبلغ'); return; } g.saved = Math.max(0, g.saved + sign * v); save(); render(); goalSheet(g); toast(g.saved >= g.target ? 'وصلت للهدف 🎉' : `بقى معاك ${fmt(g.saved)}`); };
+      if ($('#oAddM', sh)) { $('#oAddM', sh).onclick = mv(1); $('#oSubM', sh).onclick = mv(-1); }
+      const del = $('#oDel', sh);
+      if (del) del.onclick = async () => { if (await confirmSheet(`تمسح «${g.name}»؟`, 'هيتمسح الهدف بس.', 'امسح')) { S.goals = S.goals.filter(x => x !== g); save(); render(); } };
+    });
+  }
+
+  // ---------- تقرير الشهر ----------
+  function monthReport(ym) {
+    ym = ym || monthKey(cur.y, cur.m);
+    const prev = ymAdd(ym, -1);
+    const inM = (t, k) => ymOf(t.date) === k;
+    const exp = S.txns.filter(t => t.type === 'expense' && inM(t, ym));
+    const expPrev = S.txns.filter(t => t.type === 'expense' && inM(t, prev));
+    const inc = S.txns.filter(t => t.type === 'income' && inM(t, ym)).reduce((x, t) => x + t.amount, 0);
+    const spent = exp.reduce((x, t) => x + t.amount, 0), spentPrev = expPrev.reduce((x, t) => x + t.amount, 0);
+    const by = monthSpentByCat(ym), byPrev = monthSpentByCat(prev);
+    const cats = Object.keys(Object.assign({}, by, byPrev)).map(id => ({ c: catById(id) || { name: 'محذوف', icon: '•', color: '#7A8BA8' }, v: by[id] || 0, p: byPrev[id] || 0 })).filter(x => x.v || x.p).sort((a, b) => b.v - a.v);
+    const places = {};
+    exp.forEach(t => { const k = (t.merchant || t.note || '').trim(); if (!k || /^تحويل/.test(k)) return; const key = N(k); places[key] = places[key] || { name: k, v: 0, n: 0 }; places[key].v += t.amount; places[key].n++; });
+    const topPlaces = Object.values(places).sort((a, b) => b.v - a.v).slice(0, 5);
+    const biggest = exp.slice().sort((a, b) => b.amount - a.amount).slice(0, 5);
+    const accs = {}; exp.forEach(t => { accs[t.accountId] = (accs[t.accountId] || 0) + t.amount; });
+    const [y, m] = ym.split('-').map(Number);
+    const isCur = ym === iso(new Date()).slice(0, 7);
+    const days = isCur ? new Date().getDate() : daysInMonth(y, m - 1);
+    const spendDays = new Set(exp.map(t => t.date)).size;
+    const proj = projection(ym, spent);
+    const change = (v, p) => p > 0 ? Math.round((v - p) / p * 100) : null;
+    const chg = change(spent, spentPrev);
+    const chip = c => c == null ? '' : `<span class="chg ${c > 0 ? 'up' : 'down'}">${c > 0 ? '▲' : '▼'} ${Math.abs(c)}%</span>`;
+    openSheet(`<h3>تقرير ${ymLabel(ym)}</h3>
+      <div class="acc-stats">
+        <div><div class="k">صرفت</div><div class="v num">${fmt(spent)} ${chip(chg)}</div></div>
+        <div><div class="k">دخل</div><div class="v num">${fmt(inc)}</div></div>
+        <div><div class="k">متوسط اليوم</div><div class="v num">${fmt(Math.round(spent / Math.max(1, days)))}</div></div>
+        <div><div class="k">${proj ? 'هتقفل الشهر على' : 'الصافي'}</div><div class="v num">${proj ? fmt(Math.round(proj)) : fmt(inc - spent)}</div></div>
+      </div>
+      <p class="hint">${chg == null ? 'مفيش بيانات الشهر اللي فات عشان نقارن.' : `صرفت ${chg > 0 ? 'أكتر' : 'أقل'} من ${ymLabel(prev)} بـ ${fmt(Math.abs(spent - spentPrev))} (${Math.abs(chg)}%).`} صرفت في ${spendDays} يوم من ${days}${days - spendDays > 0 ? `، و${days - spendDays} يوم مصرفتش فيهم حاجة` : ''}.</p>
+      <div class="sec-title">التصنيفات مقارنة بالشهر اللي فات</div>
+      ${cats.length ? cats.map(x => `<div class="rep-row"><span>${esc(x.c.icon)} ${esc(x.c.name)}</span><span><b class="num">${fmt(x.v)}</b> ${chip(change(x.v, x.p))}</span></div>`).join('') : '<p class="hint">مفيش مصاريف.</p>'}
+      ${topPlaces.length ? `<div class="sec-title">أكتر أماكن صرفت فيها</div>${topPlaces.map(p => `<div class="rep-row"><span>${esc(p.name)} <span class="cb-n">· ${p.n} مرة</span></span><b class="num">${fmt(p.v)}</b></div>`).join('')}` : ''}
+      ${biggest.length ? `<div class="sec-title">أكبر 5 مصاريف</div><div class="list">${biggest.map(t => txRow(t)).join('')}</div>` : ''}
+      ${Object.keys(accs).length ? `<div class="sec-title">صرفت من أنهي حساب</div>${Object.entries(accs).sort((a, b) => b[1] - a[1]).map(([id, v]) => `<div class="rep-row"><span>${esc((accById(id) || { name: 'محذوف' }).name)}</span><b class="num">${fmt(v)}</b></div>`).join('')}` : ''}
+      <div class="actions" style="margin-top:12px"><button class="btn" id="rpPrev">${esc(ymLabel(prev))}</button><button class="btn primary" id="rpOk">تمام</button></div>`, sh => {
+      $('#rpOk', sh).onclick = closeSheet;
+      $('#rpPrev', sh).onclick = () => monthReport(prev);
+      $$('[data-tx]', sh).forEach(b => b.onclick = () => openTxSheet(S.txns.find(t => t.id === b.dataset.tx)));
+    });
+  }
+
+  // ---------- عدّ الكاش ----------
+  function cashCountSheet() {
+    const cashAccs = S.accounts.filter(a => a.type === 'cash');
+    const list = cashAccs.length ? cashAccs : S.accounts;
+    let accId = list[0].id;
+    const draw = () => openSheet(`<h3>عدّ الكاش اللي معاك</h3>
+      <p class="hint">عدّ الفلوس اللي في إيدك فعلاً واكتبها، والتطبيق يقولك الفرق ويسجله.</p>
+      ${list.length > 1 ? `<div class="field"><label for="ccAcc">الحساب</label><select class="input" id="ccAcc">${list.map(a => `<option value="${esc(a.id)}" ${a.id === accId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="plan-sum"><div><div class="k">التطبيق فاكر إن معاك</div><div class="v num">${fmt(balance(accId))}</div></div></div>
+      <div class="field"><label for="ccReal">معاك كام فعلاً؟</label><input class="input amount-input" id="ccReal" inputmode="decimal" placeholder="0"></div>
+      <div id="ccOut"></div>`, sh => {
+      const s2 = $('#ccAcc', sh); if (s2) s2.onchange = () => { accId = s2.value; draw(); };
+      const inp = $('#ccReal', sh); setTimeout(() => inp.focus(), 200);
+      inp.addEventListener('input', () => {
+        const real = numIn(inp.value); const app = balance(accId); const diff = Math.round((app - real) * 100) / 100;
+        const out = $('#ccOut', sh);
+        if (inp.value.trim() === '') { out.innerHTML = ''; return; }
+        if (Math.abs(diff) < 0.01) { out.innerHTML = '<div class="test-out good">مظبوط ✓ مفيش فرق.</div>'; return; }
+        if (diff > 0) {
+          out.innerHTML = `<div class="test-out bad">فيه <b class="num">${fmt(diff)}</b> صرفتهم ومش متسجلين.</div>
+            <div class="field"><label for="ccCat">سجّلهم على</label><select class="input" id="ccCat">${S.categories.filter(c => c.kind === 'expense').map(c => `<option value="${esc(c.id)}" ${c.fallback ? 'selected' : ''}>${esc(c.icon + ' ' + c.name)}</option>`).join('')}</select></div>
+            <div class="actions"><button class="btn" id="ccAdj">ظبط الرصيد بس</button><button class="btn primary" id="ccRec">سجّلهم مصروف</button></div>`;
+          $('#ccRec', sh).onclick = () => { addTxn('expense', diff, accId, $('#ccCat', sh).value, 'مصاريف كاش مش متسجلة'); save(); closeSheet(); render(); toast(`اتسجل ${fmt(diff)} مصروف ✓`); };
+        } else {
+          out.innerHTML = `<div class="test-out good">معاك <b class="num">${fmt(-diff)}</b> زيادة عن المتسجل.</div>
+            <div class="actions"><button class="btn" id="ccAdj">ظبط الرصيد بس</button><button class="btn primary" id="ccRec">سجّلهم دخل</button></div>`;
+          $('#ccRec', sh).onclick = () => { addTxn('income', -diff, accId, (S.categories.find(c => c.kind === 'income' && c.fallback) || {}).id, 'كاش زيادة عن المتسجل'); save(); closeSheet(); render(); toast(`اتسجل ${fmt(-diff)} دخل ✓`); };
+        }
+        $('#ccAdj', sh).onclick = () => { const a = accById(accId); a.initial = (+a.initial || 0) - diff; save(); closeSheet(); render(); toast('الرصيد بقى زي اللي معاك ✓'); };
+      });
     });
     draw();
   }
