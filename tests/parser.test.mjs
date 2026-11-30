@@ -28,5 +28,8 @@ check('دفعت 2.5 الف كورس', [{ amount: 2500, categoryId: 'edu' }]);
 check('حاجة غريبة 70', [{ amount: 70, categoryId: 'other' }]);
 check('جالي 3000 من عميل على فودافون كاش', [{ type: 'income', amount: 3000, categoryId: 'freelance', accountId: 'wallet' }]);
 check('فاتورة الكهربا 430 وفاتورة النت 250', [{ amount: 430, categoryId: 'bills' }, { amount: 250, categoryId: 'bills' }]);
+check('شيبسي وبيبسي 25', [{ amount: 25, categoryId: 'snacks' }]);
+check('دفعت 40 شوكولاته', [{ amount: 40, categoryId: 'snacks' }]);
+check('غدا 120 و سناكس 30', [{ amount: 120, categoryId: 'food' }, { amount: 30, categoryId: 'snacks' }]);
 console.log(fail ? `\n${fail} failed` : '\nall passed');
 process.exit(fail ? 1 : 0);

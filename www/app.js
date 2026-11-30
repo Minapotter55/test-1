@@ -39,7 +39,7 @@
       budget: { monthly: 0 },
       settings: { theme: 'system', defaultAccount: 'cash', currency: 'ج.م', voiceLang: 'ar-EG', autoSave: true, sms: clone(SMS_DEFAULTS), notify: clone(NOTIFY_DEFAULTS) },
       smsSeen: [], smsRules: [], smsPending: [],
-      debts: [], gameyas: [], goals: [], catBudgets: {}
+      debts: [], gameyas: [], goals: [], catBudgets: {}, limits: []
     };
   }
   function load() {
@@ -65,7 +65,13 @@
     d.smsSeen = d.smsSeen || [];
     d.smsRules = d.smsRules || [];
     d.smsPending = d.smsPending || [];
-    d.debts = d.debts || []; d.gameyas = d.gameyas || []; d.goals = d.goals || []; d.catBudgets = d.catBudgets || {};
+    d.debts = d.debts || []; d.gameyas = d.gameyas || []; d.goals = d.goals || []; d.catBudgets = d.catBudgets || {}; d.limits = d.limits || [];
+    // أول مره السناكس يتضاف: كلماته تتشال من «أكل وشرب» عشان تروح للسناكس
+    if (!d.snacksMigrated) {
+      const sn = d.categories.find(c => c.id === 'snacks'), food = d.categories.find(c => c.id === 'food');
+      if (sn && food) { const set = new Set(sn.keywords.map(k => MasroofyParser.normalize(k))); food.keywords = (food.keywords || []).filter(k => !set.has(MasroofyParser.normalize(k))); }
+      d.snacksMigrated = true;
+    }
     d.settings.sms.senderMap = d.settings.sms.senderMap || {};
     d.settings.sms.senderNames = d.settings.sms.senderNames || {};
     d.settings.sms.hiddenSenders = d.settings.sms.hiddenSenders || [];
@@ -219,6 +225,8 @@
       </div>`;
     }
 
+    html += limitsCard(true);
+
     if (S.smsPending.length) {
       html += `<button class="card pend-card" id="pendOpen"><span>📩 <b class="num">${S.smsPending.length}</b> ${S.smsPending.length === 1 ? 'عملية' : 'عمليات'} من الرسايل مستنية موافقتك</span><span class="link">راجع</span></button>`;
     }
@@ -253,6 +261,7 @@
     return new Date(cur.y, cur.m + 1, 0).getDate();
   }
   function bindHome(el) {
+    bindLimits(el);
     $$('[data-example]', el).forEach(b => b.addEventListener('click', () => { $('#smartInput').value = b.dataset.example; handleText(b.dataset.example); }));
     const demo = $('#loadDemo', el); if (demo) demo.addEventListener('click', loadDemo);
     const pend = $('#pendOpen', el); if (pend) pend.addEventListener('click', pendingSheet);
@@ -601,7 +610,7 @@
           opts.onSaved && opts.onSaved(rec);
           return;
         } else S.txns.push(rec);
-        save(); closeSheet(); render(); toast(isNew ? 'اتسجلت ✓' : 'اتعدلت ✓');
+        save(); closeSheet(); render(); toast((isNew ? 'اتسجلت ✓' : 'اتعدلت ✓') + (isNew ? limitNotice([rec]) : ''));
         opts.onSaved && opts.onSaved(rec);
       };
       const asDebt = $('#fDebt', sh);
@@ -756,7 +765,7 @@
     const msg = recs.length > 1 ? `اتسجلوا ${recs.length} عمليات · ${fmt(recs.reduce((s, x) => s + x.amount, 0))} ${esc(S.settings.currency)}`
       : r.type === 'transfer' ? `تحويل ${fmt(r.amount)} من ${esc(a.name)} لـ ${esc(accById(r.toAccountId).name)} ✓`
       : `${esc(c ? c.icon + ' ' + c.name : '')} · <b class="num">${fmt(r.amount)}</b> · ${esc(a ? a.name : '')} ✓`;
-    toast(msg, 'تراجع', () => { S.txns = S.txns.filter(t => !recs.includes(t)); save(); render(); toast('اتلغت'); },
+    toast(msg + limitNotice(recs), 'تراجع', () => { S.txns = S.txns.filter(t => !recs.includes(t)); save(); render(); toast('اتلغت'); },
       recs.length > 1 ? 'راجع' : 'عدّل', () => recs.length > 1 ? reviewDrafts(recs, text, true) : openTxSheet(recs[0]));
     if (complete.length < drafts.length) setTimeout(() => toast('في جزء مفهمتش مبلغه، ضيفه يدوي'), 6200);
   }
@@ -1116,7 +1125,7 @@
     const msg = added.length === 1
       ? `📩 ${r.type === 'transfer' ? 'تحويل' : esc(c ? c.name : '')} · <b class="num">${fmt(r.amount)}</b> · ${esc(a ? a.name : '')}${extra}`
       : `📩 اتسجل ${added.length} عمليات من الرسايل${extra}`;
-    toast(msg, 'راجع', () => added.length === 1 ? openTxSheet(added[0]) : reviewDrafts(added, 'من رسايل البنك والمحافظ', true));
+    toast(msg + limitNotice(added), 'راجع', () => added.length === 1 ? openTxSheet(added[0]) : reviewDrafts(added, 'من رسايل البنك والمحافظ', true));
   }
 
   const smsPlugin = () => plugin('SmsReader');
@@ -1549,6 +1558,12 @@
       else if (pct >= 80 && !nt.sent.b80) { nt.sent.b80 = true; changed = true; notifyNow(`صرفت ${Math.round(pct)}% من ميزانية الشهر`, `فاضل ${fmt(S.budget.monthly - spent)} ${S.settings.currency}`); }
     }
     if (nt.budget) {
+      S.limits.filter(l => l.on !== false && l.amount > 0).forEach(l => {
+        const key = l.id + '_' + periodStart(l.period);
+        const v = limitSpent(l), pct = v / l.amount * 100;
+        if (pct >= 100 && !nt.sent['l100_' + key]) { nt.sent['l100_' + key] = nt.sent['l80_' + key] = true; changed = true; notifyNow(`عديت ليميت ${l.name} ${PERIOD_NOW[l.period]}`, `صرفت ${fmt(v)} من ${fmt(l.amount)} ${S.settings.currency}`); }
+        else if (pct >= 80 && !nt.sent['l80_' + key]) { nt.sent['l80_' + key] = true; changed = true; notifyNow(`${l.name}: صرفت ${Math.round(pct)}% من الليميت`, `فاضلك ${fmt(l.amount - v)} ${PERIOD_NOW[l.period]}`); }
+      });
       const by = monthSpentByCat(mon);
       Object.entries(S.catBudgets || {}).forEach(([id, b]) => {
         const c = catById(id); if (!c || !(b > 0)) return;
@@ -1672,6 +1687,103 @@
     draw();
   }
 
+  /* ---------- الليميتس: حد للصرف على حاجه معينه (تصنيف أو كلمات) في اليوم/الأسبوع/الشهر ---------- */
+  const PERIODS = { day: 'اليوم', week: 'الأسبوع', month: 'الشهر' };
+  const PERIOD_NOW = { day: 'النهارده', week: 'الأسبوع ده', month: 'الشهر ده' };
+  function periodStart(period, now) {
+    now = now || new Date();
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (period === 'week') d.setDate(d.getDate() - ((d.getDay() + 1) % 7)); // الأسبوع بيبدأ السبت
+    if (period === 'month') d.setDate(1);
+    return iso(d);
+  }
+  function limitMatches(l, t) {
+    if (t.type !== 'expense') return false;
+    if (l.catId && t.categoryId === l.catId) return true;
+    const words = (l.words || []).map(w => N(w)).filter(Boolean);
+    if (!words.length) return false;
+    const hay = ' ' + N([t.note, t.merchant, t.text].filter(Boolean).join(' ')) + ' ';
+    return words.some(w => hay.includes(w));
+  }
+  function limitSpent(l, now) {
+    const from = periodStart(l.period, now), to = iso(now || new Date());
+    return S.txns.filter(t => t.date >= from && t.date <= to && limitMatches(l, t)).reduce((x, t) => x + t.amount, 0);
+  }
+  function limitTarget(l) {
+    const c = l.catId && catById(l.catId);
+    return [c ? c.icon + ' ' + c.name : '', (l.words || []).length ? '«' + l.words.join('، ') + '»' : ''].filter(Boolean).join(' + ');
+  }
+  function limitRow(l, compact) {
+    const v = limitSpent(l), pct = l.amount > 0 ? v / l.amount * 100 : 0;
+    const color = pct >= 100 ? 'var(--bad)' : pct >= 80 ? 'var(--warn)' : 'var(--blue)';
+    return `<button class="cat-bar lim-row ${l.on === false ? 'off' : ''}" data-limit="${esc(l.id)}">
+      <span class="cb-top"><span>${esc(l.name)} <span class="cb-n">· ${PERIOD_NOW[l.period]}</span></span><span><b class="num">${fmt(v)}</b> <span class="cb-n">من ${fmt(l.amount)}</span></span></span>
+      <span class="cb-track"><i style="width:${Math.min(100, pct).toFixed(1)}%;background:${color}"></i></span>
+      ${compact ? '' : `<span class="cb-n">${v > l.amount ? `⚠️ عديت الليميت بـ ${fmt(v - l.amount)}` : `فاضل ${fmt(l.amount - v)}`}${l.on === false ? ' · متوقف' : ''}</span>`}</button>`;
+  }
+  // بعد ما عمليه تتسجل: لو قربت أو عدّت ليميت نقولك على طول
+  function limitNotice(recs) {
+    const hits = [];
+    S.limits.filter(l => l.on !== false && l.amount > 0).forEach(l => {
+      if (!recs.some(r => limitMatches(l, r))) return;
+      const v = limitSpent(l), pct = v / l.amount * 100;
+      if (pct >= 100) hits.push(`⚠️ عديت ليميت ${esc(l.name)} ${PERIOD_NOW[l.period]} (${fmt(v)} من ${fmt(l.amount)})`);
+      else if (pct >= 80) hits.push(`${esc(l.name)}: فاضلك ${fmt(l.amount - v)} ${PERIOD_NOW[l.period]}`);
+    });
+    return hits.length ? '<br>' + hits.join('<br>') : '';
+  }
+
+  function limitSheet(l, preset) {
+    const isNew = !l;
+    const d = Object.assign({ name: '', catId: '', words: [], amount: '', period: 'week', on: true }, preset || {}, l || {});
+    const draw = () => openSheet(`<h3>${isNew ? 'ليميت جديد' : 'تعديل الليميت'}</h3>
+      <div class="field"><label for="lmName">الاسم</label><input class="input" id="lmName" value="${esc(d.name)}" placeholder="مثلاً: سناكس، قهوة، سجاير"></div>
+      <div class="field"><label for="lmCat">على تصنيف</label><select class="input" id="lmCat"><option value="">— من غير تصنيف —</option>${S.categories.filter(c => c.kind === 'expense').map(c => `<option value="${esc(c.id)}" ${d.catId === c.id ? 'selected' : ''}>${esc(c.icon + ' ' + c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="lmWords">و/أو أي عملية فيها الكلام ده (افصل بفاصلة)</label><input class="input" id="lmWords" value="${esc((d.words || []).join('، '))}" placeholder="مثلاً: قهوه، ستاربكس، كوستا"></div>
+      <div class="row2"><div class="field"><label for="lmAmount">الحد</label><input class="input num" id="lmAmount" inputmode="decimal" value="${d.amount}" placeholder="مثلاً 300"></div>
+        <div class="field"><span class="lbl">في</span><div class="seg">${Object.entries(PERIODS).map(([k, n]) => `<button data-per="${k}" aria-pressed="${d.period === k}">${n}</button>`).join('')}</div></div></div>
+      <p class="hint" id="lmInfo"></p>
+      ${isNew ? '' : `<label class="check-row"><input type="checkbox" id="lmOn" ${d.on !== false ? 'checked' : ''}> شغّال</label>`}
+      <div class="actions">${isNew ? '' : '<button class="btn danger" id="lmDel">امسح</button>'}<button class="btn primary" id="lmSave">حفظ</button></div>`, sh => {
+      const sync = () => { d.name = $('#lmName', sh).value.trim(); d.catId = $('#lmCat', sh).value; d.words = $('#lmWords', sh).value.split(/[،,]/).map(x => x.trim()).filter(Boolean); d.amount = $('#lmAmount', sh).value; };
+      const info = () => { sync(); const tmp = { catId: d.catId, words: d.words, period: d.period }; const v = (d.catId || d.words.length) ? limitSpent(tmp) : 0; $('#lmInfo', sh).textContent = d.catId || d.words.length ? `صرفت عليها ${fmt(v)} ${PERIOD_NOW[d.period]}.` : 'اختار تصنيف أو اكتب كلام عشان نعرف نحسب.'; };
+      ['#lmCat', '#lmWords'].forEach(x => $(x, sh).addEventListener('input', info)); $('#lmCat', sh).addEventListener('change', info); info();
+      $('#lmCat', sh).addEventListener('change', () => { const c = catById($('#lmCat', sh).value); if (c && !$('#lmName', sh).value.trim()) $('#lmName', sh).value = c.name; });
+      $$('[data-per]', sh).forEach(b => b.onclick = () => { sync(); d.period = b.dataset.per; draw(); });
+      $('#lmSave', sh).onclick = () => {
+        sync();
+        const amount = numIn(d.amount);
+        if (!d.catId && !d.words.length) { toast('اختار تصنيف أو اكتب كلام'); return; }
+        if (!(amount > 0)) { toast('اكتب الحد'); return; }
+        const name = d.name || (catById(d.catId) || {}).name || d.words[0];
+        const rec = { name, catId: d.catId, words: d.words, amount, period: d.period, on: $('#lmOn', sh) ? $('#lmOn', sh).checked : true };
+        if (isNew) S.limits.push(Object.assign({ id: uid() }, rec)); else Object.assign(l, rec);
+        save(); closeSheet(); render(); toast(`${isNew ? 'اتضاف' : 'اتعدل'} ليميت ${esc(name)}: ${fmt(amount)} في ${PERIODS[d.period]}`);
+      };
+      const del = $('#lmDel', sh);
+      if (del) del.onclick = () => { const i = S.limits.indexOf(l); S.limits.splice(i, 1); save(); closeSheet(); render(); toast(`اتمسح ليميت ${esc(l.name)}`, 'تراجع', () => { S.limits.splice(i, 0, l); save(); render(); }); };
+    });
+    draw();
+  }
+
+  function limitsCard(compact) {
+    const list = S.limits;
+    if (compact && !list.length) return '';
+    return `<div class="card">
+      <div class="card-head"><h2>الليميتس</h2><button class="link" id="${compact ? 'limGo' : 'limAdd'}">${compact ? 'كلهم' : '+ ليميت'}</button></div>
+      ${list.length ? list.filter(l => !compact || l.on !== false).map(l => limitRow(l, compact)).join('')
+        : `<p class="hint">حط حد لأي حاجة بتصرف عليها كتير، في اليوم أو الأسبوع أو الشهر. هينبهك أول ما تقرب منه.</p>
+           <div class="actions"><button class="btn" id="limSnacks">🍫 ليميت للسناكس</button><button class="btn" id="limCoffee">☕ ليميت للقهوة</button></div>`}
+    </div>`;
+  }
+  function bindLimits(el) {
+    $$('[data-limit]', el).forEach(b => b.onclick = () => limitSheet(S.limits.find(l => l.id === b.dataset.limit)));
+    const add = $('#limAdd', el); if (add) add.onclick = () => limitSheet(null);
+    const goP = $('#limGo', el); if (goP) goP.onclick = () => go('plan');
+    const sn = $('#limSnacks', el); if (sn) sn.onclick = () => limitSheet(null, { name: 'سناكس', catId: 'snacks', amount: 300, period: 'week' });
+    const cf = $('#limCoffee', el); if (cf) cf.onclick = () => limitSheet(null, { name: 'قهوة', words: ['قهوه', 'كافيه', 'ستاربكس', 'كوستا', 'coffee'], amount: 400, period: 'month' });
+  }
+
   /* ---------- خططي: ميزانية التصنيفات، السلف، الجمعيات، الأهداف ---------- */
   const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
   const ymOf = d => d.slice(0, 7);
@@ -1716,7 +1828,7 @@
     const cur$ = esc(S.settings.currency);
     const bar = (v, max, color) => `<span class="cb-track"><i style="width:${Math.min(100, max > 0 ? v / max * 100 : 0).toFixed(1)}%;background:${color}"></i></span>`;
 
-    el.innerHTML = `
+    el.innerHTML = limitsCard(false) + `
       <div class="card">
         <div class="card-head"><h2>ميزانية التصنيفات</h2><button class="link" id="pbEdit">${budgeted.length ? 'عدّل' : '+ حط ميزانيات'}</button></div>
         <div class="plan-sum"><div><div class="k">صرفت الشهر ده</div><div class="v num">${fmt(totalSpent)}</div></div>${proj ? `<div><div class="k">بالمعدل ده هتقفل الشهر على</div><div class="v num">${fmt(Math.round(proj))}</div></div>` : ''}</div>
@@ -1765,6 +1877,7 @@
           : '<p class="hint">عايز تحوش لحاجة؟ حط المبلغ والميعاد، وهيقولك محتاج تحوش كام كل شهر.</p>'}
       </div>`;
 
+    bindLimits(el);
     $('#pbEdit', el).onclick = catBudgetSheet;
     $$('[data-pcat]', el).forEach(b => b.onclick = () => { cur = { y: new Date().getFullYear(), m: new Date().getMonth() }; txFilter = { type: 'expense', acc: '', cat: b.dataset.pcat, q: '' }; go('tx'); });
     $('#pdAdd', el).onclick = () => debtSheet(null);
