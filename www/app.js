@@ -225,6 +225,8 @@
       </div>`;
     }
 
+    const ownPairs = findOwnPairs(2 * 86400e3);
+    if (ownPairs.length) html += `<button class="card pend-card" id="fixPairs"><span>⇄ لقيت <b class="num">${ownPairs.length}</b> ${ownPairs.length === 1 ? 'تحويل' : 'تحويلات'} بين حساباتك متسجلين مصروف ودخل</span><span class="link">صلّح</span></button>`;
     html += limitsCard(true);
 
     if (S.smsPending.length) {
@@ -262,6 +264,7 @@
   }
   function bindHome(el) {
     bindLimits(el);
+    const fp = $('#fixPairs', el); if (fp) fp.addEventListener('click', fixTransfersSheet);
     $$('[data-example]', el).forEach(b => b.addEventListener('click', () => { $('#smartInput').value = b.dataset.example; handleText(b.dataset.example); }));
     const demo = $('#loadDemo', el); if (demo) demo.addEventListener('click', loadDemo);
     const pend = $('#pendOpen', el); if (pend) pend.addEventListener('click', pendingSheet);
@@ -434,13 +437,14 @@
           <span class="tx-main"><div class="tx-t">${esc(a.name)}</div><div class="tx-s">${(sp => sp ? `صرفت منه ${fmt(sp)} في ${MONTHS[cur.m]}` : `مصرفتش منه حاجة في ${MONTHS[cur.m]}`)(S.txns.filter(t => inMonth(t) && t.type === 'expense' && t.accountId === a.id).reduce((x, t) => x + t.amount, 0))}${a.id === S.settings.defaultAccount ? ' · الافتراضي' : ''}</div></span>
           <span class="tx-a num">${fmt(balance(a.id))}</span></button>`).join('')}</div>
       </div>
-      <div class="actions"><button class="btn" id="cashCount">عدّ الكاش اللي معاك</button></div>
+      <div class="actions"><button class="btn" id="cashCount">عدّ الكاش اللي معاك</button><button class="btn" id="fixTr">صلّح التحويلات بين حساباتك</button></div>
       <div class="actions"><button class="btn primary" id="addAcc">+ حساب جديد</button><button class="btn" id="doTransfer">⇄ تحويل بين حساباتك</button></div>
       <p class="hint">الرصيد = الرصيد الافتتاحي + الدخل − المصاريف ± التحويلات. عدّل الرصيد الافتتاحي لو عايز الرقم يطابق اللي معاك فعلاً.</p>`;
     $$('[data-edit-acc]', el).forEach(b => b.addEventListener('click', () => openAccDetails(b.dataset.editAcc)));
     $('#addAcc', el).addEventListener('click', () => openAccSheet(null));
     $('#doTransfer', el).addEventListener('click', () => openTxSheet({ type: 'transfer' }));
     $('#cashCount', el).addEventListener('click', cashCountSheet);
+    $('#fixTr', el).addEventListener('click', fixTransfersSheet);
   }
   // تفاصيل الحساب: صرفت منه على إيه في الشهر، وآخر عملياته
   function openAccDetails(accId, ym) {
@@ -584,6 +588,7 @@
           <div class="field"><label for="fNote">ملاحظة</label><input class="input" id="fNote" value="${esc(d.note)}" placeholder="مثلاً: غدا مع الشغل"></div>
         </div>
         ${d.sms ? `<div class="field"><span class="lbl">الرسالة اللي اتسجلت منها</span><div class="sms-box">${esc(d.sms)}</div></div>` : ''}
+        ${!isNew && d.type !== 'transfer' && S.accounts.length > 1 ? `<div class="actions"><button class="btn small" id="fOwn">⇄ ده تحويل بين حساباتي</button></div>` : ''}
         ${!isNew && ((d.type === 'expense' && d.categoryId === 'transfer_out') || (d.type === 'income' && d.categoryId === 'transfer_in')) && !S.debts.some(x => x.txnId === d.id || (x.payments || []).some(p => p.txnId === d.id)) ? `<div class="actions"><button class="btn small" id="fDebt">${d.type === 'expense' ? 'دي سلفة اديتها؟' : 'دي سلفة خدتها؟'}</button></div>` : ''}
         <div class="actions">${isNew ? '' : '<button class="btn danger" id="fDel">حذف</button>'}<button class="btn primary" id="fSave">${isNew ? 'حفظ' : 'حفظ التعديل'}</button></div>`;
       const sync = () => { d.amount = $('#fAmount', sh).value; d.accountId = $('#fAcc', sh).value; d.date = $('#fDate', sh).value || today(); d.note = $('#fNote', sh).value; if ($('#fTo', sh)) d.toAccountId = $('#fTo', sh).value; };
@@ -613,6 +618,7 @@
         save(); closeSheet(); render(); toast((isNew ? 'اتسجلت ✓' : 'اتعدلت ✓') + (isNew ? limitNotice([rec]) : ''));
         opts.onSaved && opts.onSaved(rec);
       };
+      const own = $('#fOwn', sh); if (own) own.onclick = () => convertToTransferSheet(S.txns.find(t => t.id === d.id));
       const asDebt = $('#fDebt', sh);
       if (asDebt) asDebt.onclick = () => debtSheet(null, { dir: d.type === 'expense' ? 'lent' : 'borrowed', person: String(d.merchant || d.note || '').replace(/^تحويل (لـ|من) /, ''), amount: d.amount, date: d.date, txnId: d.id });
       const del = $('#fDel', sh);
@@ -642,6 +648,7 @@
       ${!isNew && (a.smsSenders || []).length ? `<div class="field"><span class="lbl">بيتسجل تلقائي من رسايل</span><div style="display:flex;gap:6px;flex-wrap:wrap">${a.smsSenders.map(sd => `<button class="chip" data-unlink="${esc(sd)}">${esc(senderLabel(sd))} ✕</button>`).join('')}</div><div class="hint">دوس على أي واحدة عشان تفصلها عن الحساب ده.</div></div>` : ''}
       ${!isNew && a.smsBalance != null ? `<div class="field"><span class="lbl">آخر رصيد في رسالة البنك (${esc(dayLabel(iso(new Date(a.smsBalanceAt))))})</span><div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><b class="num" style="font-size:18px">${fmt(a.smsBalance)}</b>${Math.abs(a.smsBalance - balanceAt(a.id, a.smsBalanceAt)) > 0.5 ? '<button class="btn small" id="aSync">ظبط رصيدي عليه</button>' : '<span class="pill">مطابق ✓</span>'}</div></div>` : ''}
       <div class="field"><label for="aCards">آخر 4 أرقام من الكروت أو الحساب (لو أكتر من واحد افصل بفاصلة)</label><input class="input num" id="aCards" inputmode="numeric" value="${esc((a.cards || []).join('، '))}" placeholder="مثلاً 4678"><div class="hint">أي رسالة فيها الرقم ده هتتسجل على الحساب ده، حتى لو سحبت من ماكينة بنك تاني.</div></div>
+      <div class="field"><label for="aOwn">أرقامك أو عناوينك على الحساب ده</label><input class="input" id="aOwn" value="${esc((a.ownIds || []).join('، '))}" placeholder="مثلاً: 01012345678، mina@instapay"><div class="hint">أي تحويل للرقم ده أو منه هيتسجل «تحويل بين حساباتك» مش مصروف ولا دخل.</div></div>
       <div class="field"><label for="aKw">كلمات بتقولها عن الحساب ده (افصل بفاصلة)</label><input class="input" id="aKw" value="${esc((a.keywords || []).join('، '))}" placeholder="مثلاً: بنك مصر، الفيزا"></div>
       <div class="actions">${isNew ? '' : '<button class="btn danger" id="aDel">حذف</button>'}<button class="btn primary" id="aSave">حفظ</button></div>`, sh => {
       $$('[data-unlink]', sh).forEach(b => b.onclick = () => { acc.smsSenders = acc.smsSenders.filter(x => x !== b.dataset.unlink); b.remove(); save(); toast('اتفصلت. الرسايل الجاية منها هتروح لحساب لوحدها'); });
@@ -655,6 +662,7 @@
         if (!isNew && Math.abs(newInit - (+rec.initial || 0)) > 0.001) rec.calibrated = false;
         rec.initial = newInit;
         rec.keywords = $('#aKw', sh).value.split(/[،,]/).map(s => s.trim()).filter(Boolean);
+        rec.ownIds = $('#aOwn', sh).value.split(/[،,\n]/).map(s => s.trim()).filter(Boolean);
         const cards = [...new Set((N($('#aCards', sh).value).match(/\d+/g) || []).map(x => x.slice(-4)).filter(x => x.length === 4))];
         if (isNew) S.accounts.push(rec);
         let movedCards = 0;
@@ -1030,6 +1038,10 @@
       const note = p.merchant ? (p.isTransfer ? (type === 'expense' ? 'تحويل لـ ' : 'تحويل من ') + p.merchant : p.merchant) : (p.isTransfer ? (type === 'expense' ? 'تحويل' : 'تحويل جالك') : '');
       rec = Object.assign(base, { type, accountId: acc.id, toAccountId: null, categoryId: categoryForSms(p, m.body), note });
     }
+    if (rec.type !== 'transfer' && p.isTransfer) {
+      const own = ownAccountFor((p.merchant || '') + ' ' + m.body, acc.id);
+      if (own) Object.assign(rec, rec.type === 'expense' ? { type: 'transfer', toAccountId: own.id } : { type: 'transfer', accountId: own.id, toAccountId: acc.id }, { categoryId: null, note: 'تحويل بين حساباتك' });
+    }
     if (rule && rule.categoryId !== '__atm' && rec.type !== 'transfer') { const rc = catById(rule.categoryId); if (rc && rc.kind === rec.type) rec.categoryId = rc.id; }
     return { rec, acc, p, pid, rule };
   }
@@ -1049,6 +1061,7 @@
       if (a.skip) return;
       const { rec, acc, p } = a;
       if (p.balance != null && (!acc.smsBalanceAt || p.time >= acc.smsBalanceAt)) { acc.smsBalance = p.balance; acc.smsBalanceAt = p.time; }
+      if (dupOfTransfer(rec)) return; // الطرف التاني لتحويل متسجل خلاص
       if (review) { S.smsPending.push(rec); pending.push(rec); }
       else { S.txns.push(rec); added.push(rec); }
     });
@@ -1090,16 +1103,60 @@
     });
   }
 
-  // تحويل من حساب ليك لحساب تاني ليك بييجي في رسالتين (خصم هنا وإيداع هناك): نخليهم عملية تحويل واحده
+  // ===== التحويل بين حساباتك =====
+  // بيوصل في رسالتين (خصم من حساب وإيداع في حساب تاني)، فلازم يتجمعوا في عملية تحويل واحده
+  const tTime = t => t.time || Date.parse(t.date + 'T12:00:00');
+  const TRANSFER_WORDS = /(تحويل|حواله|transfer|instapay|انستا ?باي|ipn|استلام|received|sent|ارسال|وارد)/i;
+  const transferish = t => (t.type === 'expense' && (t.categoryId === 'transfer_out' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))))
+    || (t.type === 'income' && (t.categoryId === 'transfer_in' || t.categoryId === 'other_in' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))));
+  const closeAmounts = (a, b) => Math.abs(a - b) <= Math.max(2, Math.min(a, b) * 0.01); // بنسيب مكان لرسوم التحويل
+  function debtLinked(t) { return (S.debts || []).some(d => d.txnId === t.id || (d.payments || []).some(x => x.txnId === t.id)); }
+
+  // بيدوّر على أزواج: مصروف من حساب + دخل في حساب تاني بنفس المبلغ تقريباً وفي نفس الوقت تقريباً
+  function findOwnPairs(windowMs, mustInclude) {
+    const outs = S.txns.filter(t => t.type === 'expense' && transferish(t) && !debtLinked(t));
+    const ins = S.txns.filter(t => t.type === 'income' && transferish(t) && !debtLinked(t));
+    const used = new Set(), pairs = [];
+    outs.sort((a, b) => tTime(a) - tTime(b)).forEach(out => {
+      let best = null, bestDt = Infinity;
+      ins.forEach(inc => {
+        if (used.has(inc.id) || inc.accountId === out.accountId || !closeAmounts(out.amount, inc.amount)) return;
+        const dt = Math.abs(tTime(inc) - tTime(out));
+        if (dt <= windowMs && dt < bestDt) { best = inc; bestDt = dt; }
+      });
+      if (!best) return;
+      if (mustInclude && !mustInclude.includes(out) && !mustInclude.includes(best)) return;
+      used.add(best.id); pairs.push({ out, inc: best });
+    });
+    return pairs;
+  }
+  function mergePair(out, inc) {
+    const fee = Math.round((out.amount - inc.amount) * 100) / 100;
+    Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, amount: Math.min(out.amount, inc.amount), note: 'تحويل بين حساباتك', sms: [out.sms, inc.sms].filter(Boolean).join('\n\n') || undefined });
+    S.txns = S.txns.filter(t => t !== inc);
+    // لو الخصم أكبر من اللي وصل، الفرق رسوم تحويل
+    if (fee > 0.009) S.txns.push({ id: uid(), type: 'expense', amount: fee, categoryId: 'bills', accountId: out.accountId, toAccountId: null, date: out.date, time: out.time, note: 'رسوم تحويل', createdAt: new Date().toISOString(), source: out.source || 'manual' });
+  }
   function pairOwnTransfers(added) {
     if (!added.length) return;
-    const recent = S.txns.filter(t => t.source === 'sms' && t.type !== 'transfer' && t.time);
-    recent.filter(t => t.type === 'expense' && t.categoryId === 'transfer_out').forEach(out => {
-      const inc = recent.find(t => t.type === 'income' && t.categoryId === 'transfer_in' && t.accountId !== out.accountId && Math.abs(t.amount - out.amount) < 0.01 && Math.abs(t.time - out.time) < 20 * 60 * 1000 && S.txns.includes(t));
-      if (!inc || !S.txns.includes(out) || (!added.includes(out) && !added.includes(inc))) return;
-      Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, note: 'تحويل بين حساباتك', sms: out.sms + '\n\n' + inc.sms });
-      S.txns = S.txns.filter(t => t !== inc);
-    });
+    findOwnPairs(3 * 3600e3, added).forEach(x => mergePair(x.out, x.inc));
+  }
+
+  // أرقامك/عناوينك على كل حساب: أي تحويل ليها أو منها يبقى تحويل بين حساباتك
+  const digits = x => (N(String(x || '')).match(/\d/g) || []).join('');
+  function ownAccountFor(text, exceptId) {
+    const tN = N(text || ''), tD = digits(text);
+    return S.accounts.find(a => a.id !== exceptId && (a.ownIds || []).some(id => {
+      const d = digits(id);
+      if (d.length >= 8) return tD.includes(d.slice(-8));
+      const n = N(id); return n.length >= 3 && tN.includes(n);
+    })) || null;
+  }
+  // الرساله التانيه لتحويل اتسجل خلاص (من أرقامك) متتسجلش تاني
+  function dupOfTransfer(rec) {
+    if (rec.type === 'transfer') return false;
+    return S.txns.some(t => t.type === 'transfer' && closeAmounts(t.amount, rec.amount) && Math.abs(tTime(t) - tTime(rec)) <= 3 * 3600e3
+      && (rec.type === 'income' ? t.toAccountId === rec.accountId : t.accountId === rec.accountId) && t.id !== rec.id);
   }
 
   // أول مره حساب يتربط برسايل فيها رصيد، نظبط رصيده الافتتاحي على رصيد البنك
@@ -2146,6 +2203,61 @@
       });
     });
     draw();
+  }
+
+  // يحوّل مصروف أو دخل لتحويل بين حساباتك، ويمسح الطرف التاني لو اتسجل
+  function convertToTransferSheet(t) {
+    if (!t) return;
+    const isOut = t.type === 'expense';
+    const others = S.accounts.filter(a => a.id !== t.accountId);
+    const guess = (() => {
+      const m = S.txns.filter(x => x !== t && x.type === (isOut ? 'income' : 'expense') && x.accountId !== t.accountId && closeAmounts(x.amount, t.amount) && Math.abs(tTime(x) - tTime(t)) <= 2 * 86400e3)
+        .sort((a, b) => Math.abs(tTime(a) - tTime(t)) - Math.abs(tTime(b) - tTime(t)))[0];
+      return m || null;
+    })();
+    const recip = String(t.merchant || '').trim();
+    let otherId = guess ? guess.accountId : (others[0] || {}).id;
+    const draw = () => openSheet(`<h3>تحويل بين حساباتك</h3>
+      <p class="hint" style="font-size:14px"><b class="num">${fmt(t.amount)}</b> ${isOut ? 'طلعوا من' : 'دخلوا'} «${esc((accById(t.accountId) || {}).name || '')}»</p>
+      <div class="field"><label for="ctAcc">${isOut ? 'راحوا لـ' : 'جم من'}</label><select class="input" id="ctAcc">${others.map(a => `<option value="${esc(a.id)}" ${a.id === otherId ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>
+      ${(() => { const g = guess && guess.accountId === otherId ? guess : null; return g ? `<label class="check-row"><input type="checkbox" id="ctDup" checked> امسح ${g.type === 'income' ? 'الدخل' : 'المصروف'} اللي اتسجل على «${esc(accById(g.accountId).name)}» بـ ${fmt(g.amount)} (${esc(dayLabel(g.date))}) لأنه نفس التحويل</label>` : ''; })()}
+      ${recip && !ownAccountFor(recip) ? `<label class="check-row"><input type="checkbox" id="ctRemember" checked> افتكر إن «${esc(recip)}» حسابك، عشان التحويلات الجاية تتسجل صح لوحدها</label>` : ''}
+      <div class="actions"><button class="btn" id="ctNo">إلغاء</button><button class="btn primary" id="ctOk">حوّلها لتحويل</button></div>`, sh => {
+      $('#ctAcc', sh).onchange = e => { otherId = e.target.value; draw(); };
+      $('#ctNo', sh).onclick = closeSheet;
+      $('#ctOk', sh).onclick = () => {
+        const before = JSON.stringify({ txns: S.txns, accounts: S.accounts });
+        const other = accById(otherId);
+        const dup = $('#ctDup', sh) && $('#ctDup', sh).checked ? guess : null;
+        if (dup) S.txns = S.txns.filter(x => x !== dup);
+        Object.assign(t, isOut ? { toAccountId: other.id } : { accountId: other.id, toAccountId: t.accountId }, { type: 'transfer', categoryId: null, note: 'تحويل بين حساباتك' });
+        if (dup && dup.sms) t.sms = [t.sms, dup.sms].filter(Boolean).join('\n\n');
+        if ($('#ctRemember', sh) && $('#ctRemember', sh).checked) { const target = other; target.ownIds = target.ownIds || []; if (!target.ownIds.includes(recip)) target.ownIds.push(recip); }
+        save(); closeSheet(); render();
+        toast(`بقت تحويل بين حساباتك ✓${dup ? ' · واتمسح التكرار' : ''}`, 'تراجع', () => { const b2 = JSON.parse(before); S.txns = b2.txns; S.accounts = b2.accounts; save(); render(); });
+      };
+    });
+    draw();
+  }
+
+  // يلاقي كل التحويلات بين حساباتك اللي اتسجلت مصروف ودخل، وتصلّحهم مره واحده
+  function fixTransfersSheet() {
+    const pairs = findOwnPairs(2 * 86400e3);
+    if (!pairs.length) { toast('مفيش تحويلات متكررة ✓ كله مظبوط'); return; }
+    openSheet(`<h3>تحويلات بين حساباتك</h3>
+      <p class="hint" style="font-size:14px">دول ${pairs.length === 1 ? 'تحويل' : pairs.length + ' تحويلات'} اتسجلوا مصروف من حساب ودخل في حساب تاني بنفس المبلغ. لما تصلّحهم، هيبقى كل واحد تحويل واحد ومش هيتحسب صرف ولا دخل.</p>
+      ${pairs.map((x, i) => `<label class="pair-row"><input type="checkbox" data-pair="${i}" checked>
+        <span><b class="num">${fmt(x.inc.amount)}</b> من «${esc((accById(x.out.accountId) || {}).name || '')}» لـ «${esc((accById(x.inc.accountId) || {}).name || '')}»<br><span class="cb-n">${esc(dayLabel(x.out.date))}${x.out.amount !== x.inc.amount ? ` · رسوم ${fmt(x.out.amount - x.inc.amount)}` : ''}</span></span></label>`).join('')}
+      <div class="actions"><button class="btn" id="fxNo">إلغاء</button><button class="btn primary" id="fxOk">صلّح المتعلّم عليهم</button></div>`, sh => {
+      $('#fxNo', sh).onclick = closeSheet;
+      $('#fxOk', sh).onclick = () => {
+        const before = JSON.stringify(S.txns);
+        const chosen = $$('[data-pair]', sh).filter(c => c.checked).map(c => pairs[+c.dataset.pair]);
+        chosen.forEach(x => mergePair(x.out, x.inc));
+        save(); closeSheet(); render();
+        toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = JSON.parse(before); save(); render(); });
+      };
+    });
   }
 
   /* ---------- تشغيل ---------- */
