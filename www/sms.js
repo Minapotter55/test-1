@@ -106,7 +106,7 @@
 
   // آخر 4 أرقام من الكارت أو الحساب
   function cardOf(t) {
-    const re = /(?:بطاق[هة][^\d]{0,30}?|كارت[^\d]{0,20}?|card[^\d]{0,30}?|ending(?: with| in)?\s*|حساب(?:ك|كم)\s*(?:رقم)?\s*[*x]*|[*x]{2,}\s*)(\d{4})(?!\d)/gi;
+    const re = /(?:بطاق[هةت][^\d]{0,30}?|كارت[^\d]{0,20}?|card[^\d]{0,30}?|ending(?: with| in)?\s*|حساب(?:ك|كم)\s*(?:رقم)?\s*[*x]*|[*x]{2,}\s*)(\d{4})(?!\d)/gi;
     let m;
     while ((m = re.exec(t))) {
       // "إلى حساب ****1234" أو "to ****1234" ده حساب اللي استلم، مش كارتك
@@ -115,6 +115,19 @@
       return m[1];
     }
     return null;
+  }
+
+  // كل أرقام الكروت/الحسابات في الرساله: role = 'to' لو بعد «الى/لحساب»، 'from' لو بعد «من»
+  function cardsIn(text) {
+    const t = N(spaced(text));
+    const re = /(?:بطاق[هةت][^\d]{0,30}?|كارت[^\d]{0,20}?|card[^\d]{0,30}?|ending(?: with| in)?\s*|حساب(?:ك|كم)?\s*(?:رقم)?\s*[*x]*|[*x]{2,}\s*)(\d{4})(?!\d)/gi;
+    const out = []; let m;
+    while ((m = re.exec(t))) {
+      const before = t.slice(Math.max(0, m.index - 14), m.index);
+      const role = /(الي|لحساب|للحساب|للمستفيد|لصالح|to|beneficiary)\s*$/i.test(before) ? 'to' : /(من|from)\s*$/i.test(before) ? 'from' : 'mine';
+      if (!out.some(x => x.card === m[1])) out.push({ card: m[1], role });
+    }
+    return out;
   }
 
   // ماكينات البنوك بتظهر باسم البنك في أولها: "BM KHARGA HOSPITAL"، "NBE ATM ..."
@@ -176,7 +189,7 @@
     return !!parse({ body: text }) && /(تم|your|you have|عزيزي|عميلنا|dear|حساب|account|card|بطاق|رصيد|balance|ref|مرجع)/.test(t);
   }
 
-  const api = { parse, providerFor, isPhoneSender, looksLikeSms, keyOf, PROVIDERS };
+  const api = { parse, providerFor, isPhoneSender, looksLikeSms, keyOf, cardsIn, PROVIDERS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MasroofySms = api;
 })(typeof window !== 'undefined' ? window : globalThis);

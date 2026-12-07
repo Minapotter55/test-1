@@ -42,5 +42,9 @@ check('CIB', 'Your OTP for transaction of EGP 500 at NOON is 482913. Do not shar
 check('Vodafone', 'استمتع بخصم 50% على باقات الانترنت! اتصل ب 888', null);
 check('+201001234567', 'حولتلك 500 جنيه يا باشا', null);
 check('NBE', 'رصيدك الحالي 4,500 جنيه', null);
+const ci = (body, exp) => { const got = JSON.stringify(S.cardsIn(body)); if (got !== JSON.stringify(exp)) { fail++; console.log('FAIL cardsIn', body, got); } else console.log('ok   cardsIn', body.slice(0, 50)); };
+ci('تم تحويل 500 EGP من بطاقة الدفع المقدم رقم7803 الى بطاقة رقم4678 بنجاح', [{ card: '7803', role: 'from' }, { card: '4678', role: 'to' }]);
+ci('تم إضافة 500 EGP إلى بطاقتك رقم4678 من بطاقة رقم7803', [{ card: '4678', role: 'to' }, { card: '7803', role: 'from' }]);
+ci('تم خصم 100 EGP من بطاقة الدفع المقدم رقم4678 عندBM KHARGA', [{ card: '4678', role: 'from' }]);
 console.log(fail ? `\n${fail} failed` : '\nall passed');
 process.exit(fail ? 1 : 0);

@@ -226,7 +226,8 @@
     }
 
     const ownPairs = findOwnPairs(2 * 86400e3);
-    if (ownPairs.length) html += `<button class="card pend-card" id="fixPairs"><span>⇄ لقيت <b class="num">${ownPairs.length}</b> ${ownPairs.length === 1 ? 'تحويل' : 'تحويلات'} بين حساباتك متسجلين مصروف ودخل</span><span class="link">صلّح</span></button>`;
+    const ownN = ownPairs.length + ownCardSingles(ownPairs).length;
+    if (ownN) html += `<button class="card pend-card" id="fixPairs"><span>⇄ لقيت <b class="num">${ownN}</b> ${ownN === 1 ? 'تحويل' : 'تحويلات'} بين حساباتك متسجلين مصروف أو دخل</span><span class="link">صلّح</span></button>`;
     html += limitsCard(true);
 
     if (S.smsPending.length) {
@@ -1038,6 +1039,10 @@
       const note = p.merchant ? (p.isTransfer ? (type === 'expense' ? 'تحويل لـ ' : 'تحويل من ') + p.merchant : p.merchant) : (p.isTransfer ? (type === 'expense' ? 'تحويل' : 'تحويل جالك') : '');
       rec = Object.assign(base, { type, accountId: acc.id, toAccountId: null, categoryId: categoryForSms(p, m.body), note });
     }
+    if (rec.type !== 'transfer') {
+      const oc = ownCardTransfer(m.body);
+      if (oc) Object.assign(rec, { type: 'transfer', accountId: oc.from.id, toAccountId: oc.to.id, categoryId: null, note: 'تحويل بين حساباتك' });
+    }
     if (rec.type !== 'transfer' && p.isTransfer) {
       const own = ownAccountFor((p.merchant || '') + ' ' + m.body, acc.id);
       if (own) Object.assign(rec, rec.type === 'expense' ? { type: 'transfer', toAccountId: own.id } : { type: 'transfer', accountId: own.id, toAccountId: acc.id }, { categoryId: null, note: 'تحويل بين حساباتك' });
@@ -1152,9 +1157,21 @@
       const n = N(id); return n.length >= 3 && tN.includes(n);
     })) || null;
   }
-  // الرساله التانيه لتحويل اتسجل خلاص (من أرقامك) متتسجلش تاني
+  // رساله فيها رقمين كروت ليك على حسابين مختلفين = تحويل بين حساباتك (من مين لمين)
+  function ownCardTransfer(body) {
+    const list = MasroofySms.cardsIn(body || '').map(x => Object.assign({}, x, { acc: cardOwner(x.card) })).filter(x => x.acc);
+    if (new Set(list.map(x => x.acc.id)).size < 2) return null;
+    const to = list.find(x => x.role === 'to');
+    const from = list.find(x => x.role === 'from' && (!to || x.acc.id !== to.acc.id)) || list.find(x => !to || x.acc.id !== to.acc.id);
+    const dest = to || list.find(x => x.acc.id !== from.acc.id);
+    return from && dest && from.acc.id !== dest.acc.id ? { from: from.acc, to: dest.acc } : null;
+  }
+
+  // الرساله التانيه لتحويل اتسجل خلاص متتسجلش تاني
   function dupOfTransfer(rec) {
-    if (rec.type === 'transfer') return false;
+    if (rec.type === 'transfer') {
+      return S.txns.some(t => t.type === 'transfer' && t.id !== rec.id && t.accountId === rec.accountId && t.toAccountId === rec.toAccountId && closeAmounts(t.amount, rec.amount) && Math.abs(tTime(t) - tTime(rec)) <= 3 * 3600e3);
+    }
     return S.txns.some(t => t.type === 'transfer' && closeAmounts(t.amount, rec.amount) && Math.abs(tTime(t) - tTime(rec)) <= 3 * 3600e3
       && (rec.type === 'income' ? t.toAccountId === rec.accountId : t.accountId === rec.accountId) && t.id !== rec.id);
   }
@@ -2241,19 +2258,31 @@
   }
 
   // يلاقي كل التحويلات بين حساباتك اللي اتسجلت مصروف ودخل، وتصلّحهم مره واحده
+  function ownCardSingles(exclude) {
+    const skip = new Set((exclude || []).flatMap(x => [x.out.id, x.inc.id]));
+    return S.txns.filter(t => t.type !== 'transfer' && t.sms && !skip.has(t.id) && !debtLinked(t)).map(t => ({ t, oc: ownCardTransfer(t.sms) })).filter(x => x.oc);
+  }
   function fixTransfersSheet() {
     const pairs = findOwnPairs(2 * 86400e3);
-    if (!pairs.length) { toast('مفيش تحويلات متكررة ✓ كله مظبوط'); return; }
+    const singles = ownCardSingles(pairs);
+    if (!pairs.length && !singles.length) { toast('مفيش تحويلات متكررة ✓ كله مظبوط'); return; }
     openSheet(`<h3>تحويلات بين حساباتك</h3>
-      <p class="hint" style="font-size:14px">دول ${pairs.length === 1 ? 'تحويل' : pairs.length + ' تحويلات'} اتسجلوا مصروف من حساب ودخل في حساب تاني بنفس المبلغ. لما تصلّحهم، هيبقى كل واحد تحويل واحد ومش هيتحسب صرف ولا دخل.</p>
+      <p class="hint" style="font-size:14px">دول ${pairs.length + singles.length === 1 ? 'تحويل' : (pairs.length + singles.length) + ' تحويلات'} بين حساباتك اتسجلوا مصروف أو دخل. لما تصلّحهم، هيبقى كل واحد تحويل واحد ومش هيتحسب صرف ولا دخل.</p>
       ${pairs.map((x, i) => `<label class="pair-row"><input type="checkbox" data-pair="${i}" checked>
         <span><b class="num">${fmt(x.inc.amount)}</b> من «${esc((accById(x.out.accountId) || {}).name || '')}» لـ «${esc((accById(x.inc.accountId) || {}).name || '')}»<br><span class="cb-n">${esc(dayLabel(x.out.date))}${x.out.amount !== x.inc.amount ? ` · رسوم ${fmt(x.out.amount - x.inc.amount)}` : ''}</span></span></label>`).join('')}
+      ${singles.map((x, i) => `<label class="pair-row"><input type="checkbox" data-single="${i}" checked>
+        <span><b class="num">${fmt(x.t.amount)}</b> من «${esc(x.oc.from.name)}» لـ «${esc(x.oc.to.name)}»<br><span class="cb-n">${esc(dayLabel(x.t.date))} · اتسجل ${x.t.type === 'expense' ? 'مصروف' : 'دخل'}، والرسالة فيها كروتك الاتنين</span></span></label>`).join('')}
       <div class="actions"><button class="btn" id="fxNo">إلغاء</button><button class="btn primary" id="fxOk">صلّح المتعلّم عليهم</button></div>`, sh => {
       $('#fxNo', sh).onclick = closeSheet;
       $('#fxOk', sh).onclick = () => {
         const before = JSON.stringify(S.txns);
         const chosen = $$('[data-pair]', sh).filter(c => c.checked).map(c => pairs[+c.dataset.pair]);
         chosen.forEach(x => mergePair(x.out, x.inc));
+        const ones = $$('[data-single]', sh).filter(c => c.checked).map(c => singles[+c.dataset.single]);
+        ones.forEach(x => Object.assign(x.t, { type: 'transfer', accountId: x.oc.from.id, toAccountId: x.oc.to.id, categoryId: null, note: 'تحويل بين حساباتك' }));
+        // لو الرسالتين (الخصم والإضافه) اتسجلوا الاتنين، يفضل تحويل واحد
+        ones.forEach(x => { if (S.txns.includes(x.t) && dupOfTransfer(x.t)) S.txns = S.txns.filter(t => t !== x.t); });
+        chosen.push(...ones);
         save(); closeSheet(); render();
         toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = JSON.parse(before); save(); render(); });
       };
