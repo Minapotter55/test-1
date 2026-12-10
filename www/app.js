@@ -1298,10 +1298,21 @@
     syncing = true;
     try {
       const since = opts.since != null ? opts.since : (S.settings.sms.lastSync || monthStart());
-      const res = await R.read({ since, limit: 3000 });
-      const msgs = ((res && res.messages) || []).filter(m => +m.date > since);
-      const newest = msgs.reduce((m, x) => Math.max(m, +x.date || 0), since);
-      const added = ingestSms(msgs);
+      // دفعات من الأقدم للأحدث لحد ما نخلص، عشان مفيش رسالة تتعدّى
+      const PAGE = 1000;
+      let cursor = since, newest = since;
+      const added = []; added.pending = [];
+      for (let page = 0; page < 30; page++) {
+        const res = await R.read({ since: cursor, limit: PAGE });
+        const msgs = ((res && res.messages) || []).filter(m => +m.date > cursor);
+        const scanned = res && res.scanned != null ? +res.scanned : msgs.length;
+        const last = res && res.lastDate != null ? +res.lastDate : msgs.reduce((m, x) => Math.max(m, +x.date || 0), cursor);
+        if (msgs.length) { const got = ingestSms(msgs); added.push(...got); added.pending.push(...got.pending); }
+        newest = Math.max(newest, last);
+        if (scanned < PAGE || last <= cursor) break;
+        cursor = last;
+        await new Promise(r => setTimeout(r, 0)); // نسيب الشاشه ترد بين الدفعات
+      }
       const prevSync = S.settings.sms.lastSync || 0;
       S.settings.sms.lastSync = Math.max(prevSync, newest);
       if (S.settings.sms.lastSync !== prevSync) markDirty();
@@ -2400,7 +2411,8 @@
     const App = plugin('App');
     if (App && App.addListener) {
       App.addListener('backButton', () => { if ($('#scrim')) closeSheet(); else if (sel) { sel = null; renderTx(); } else if (view !== 'home') go('home'); else App.exitApp(); });
-      App.addListener('resume', () => { smsSync(); pushWidget(); });
+      let lastResumeSync = 0;
+      App.addListener('resume', () => { if (Date.now() - lastResumeSync > 20000) { lastResumeSync = Date.now(); smsSync(); } pushWidget(); });
       App.addListener('pause', () => flushSave());
       App.addListener('appUrlOpen', e => handleWidgetUrl(e && e.url));
       const LN = notifPlugin();
