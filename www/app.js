@@ -81,7 +81,37 @@
     return d;
   }
   let S = load();
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } pushWidget(); }
+  // الحفظ بيتجمع: كل الـ save() في نفس الخطوه = كتابه واحده بعدها على طول، وبيتكتب كمان لما التطبيق يروح الخلفيه.
+  let dirty = false, saveTimer = null, storageFull = false;
+  function markDirty() { dirty = true; if (!saveTimer) saveTimer = setTimeout(flushSave, 0); }
+  function save() { markDirty(); pushWidget(); }
+  function flushSave() {
+    clearTimeout(saveTimer); saveTimer = null;
+    if (!dirty) return true;
+    dirty = false;
+    try { localStorage.setItem(KEY, JSON.stringify(S)); if (storageFull) { storageFull = false; render(); } return true; } catch (e) { /* المساحه اتملت؟ نصغّر ونجرب تاني */ }
+    if (compactState(true)) { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch (e) { /* لسه مليانه */ } }
+    dirty = true;
+    if (!storageFull) { storageFull = true; render(); }
+    toast('⚠️ مساحة التخزين اتملت وآخر تعديلاتك مش متحفظة. اعمل نسخة احتياطية دلوقتي', 'نسخة احتياطية', exportJson);
+    return false;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+  window.addEventListener('pagehide', flushSave);
+
+  // نص الرساله الكامل بيتشال من العمليات القديمه (أكبر حاجه في البيانات). بنسيب أرقام الكروت لو فيها كارتين.
+  const SMS_KEEP_DAYS = 60;
+  function compactState(aggressive) {
+    const cutoff = iso(new Date(Date.now() - (aggressive ? 14 : SMS_KEEP_DAYS) * 86400e3));
+    let n = 0;
+    S.txns.forEach(t => {
+      if (!t.sms || t.date >= cutoff) return;
+      if (!t.smsCards && window.MasroofySms) { const cs = MasroofySms.cardsIn(t.sms).map(x => x.card + ':' + x.role); if (cs.length >= 2) t.smsCards = cs; }
+      delete t.sms; n++;
+    });
+    if (aggressive && S.smsSeen.length > 1500) { S.smsSeen = S.smsSeen.slice(-1500); n++; }
+    return n > 0;
+  }
 
   // ويدجت الشاشه الرئيسيه (أندرويد): صرف النهارده والشهر
   let widgetTimer;
@@ -225,6 +255,8 @@
       </div>`;
     }
 
+    if (storageFull) html += `<div class="card warn-card"><b>⚠️ مساحة التخزين اتملت</b><p class="hint">آخر تعديلاتك مش متحفظة. اعمل نسخة احتياطية، وبعدين صغّر البيانات (نص الرسايل القديمة بس هيتشال، العمليات نفسها مش هتتلمس).</p>
+      <div class="actions"><button class="btn primary" id="sfBackup">نسخة احتياطية</button><button class="btn" id="sfCompact">صغّر البيانات</button></div></div>`;
     const ownPairs = findOwnPairs(2 * 86400e3);
     const ownN = ownPairs.length + ownCardSingles(ownPairs).length;
     if (ownN) html += `<button class="card pend-card" id="fixPairs"><span>⇄ لقيت <b class="num">${ownN}</b> ${ownN === 1 ? 'تحويل' : 'تحويلات'} بين حساباتك متسجلين مصروف أو دخل</span><span class="link">صلّح</span></button>`;
@@ -266,6 +298,8 @@
   function bindHome(el) {
     bindLimits(el);
     const fp = $('#fixPairs', el); if (fp) fp.addEventListener('click', fixTransfersSheet);
+    const sfb = $('#sfBackup', el); if (sfb) sfb.addEventListener('click', exportJson);
+    const sfc = $('#sfCompact', el); if (sfc) sfc.addEventListener('click', () => { compactState(true); dirty = true; toast(flushSave() ? 'اتحفظ ✓ صغّرنا البيانات' : 'لسه مليانة، اعمل نسخة احتياطية وامسح رسايل قديمة من الإعدادات'); render(); });
     $$('[data-example]', el).forEach(b => b.addEventListener('click', () => { $('#smartInput').value = b.dataset.example; handleText(b.dataset.example); }));
     const demo = $('#loadDemo', el); if (demo) demo.addEventListener('click', loadDemo);
     const pend = $('#pendOpen', el); if (pend) pend.addEventListener('click', pendingSheet);
@@ -1055,6 +1089,7 @@
     createdAccounts = [];
     const seen = new Set(S.smsSeen);
     const added = [], pending = [];
+    const seenBefore = S.smsSeen.length;
     const review = S.settings.sms.review && !opts.pasted;
     messages.slice().sort((a, b) => a.date - b.date).forEach(m => {
       if (!opts.pasted && MasroofySms.isPhoneSender(m.address)) return; // رسايل الناس العاديه
@@ -1073,8 +1108,9 @@
     if (S.smsSeen.length > 4000) S.smsSeen = S.smsSeen.slice(-3000);
     if (S.settings.sms.pair) pairOwnTransfers(added);
     calibrate(added);
-    save();
-    const out = added.filter(r => S.txns.includes(r));
+    if (added.length || pending.length || S.smsSeen.length !== seenBefore) { compactState(false); save(); }
+    const inTxns = new Set(S.txns);
+    const out = added.filter(r => inTxns.has(r));
     out.pending = pending;
     return out;
   }
@@ -1137,7 +1173,7 @@
   }
   function mergePair(out, inc) {
     const fee = Math.round((out.amount - inc.amount) * 100) / 100;
-    Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, amount: Math.min(out.amount, inc.amount), note: 'تحويل بين حساباتك', sms: [out.sms, inc.sms].filter(Boolean).join('\n\n') || undefined });
+    Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, amount: Math.min(out.amount, inc.amount), note: 'تحويل بين حساباتك', sms: out.sms || inc.sms });
     S.txns = S.txns.filter(t => t !== inc);
     // لو الخصم أكبر من اللي وصل، الفرق رسوم تحويل
     if (fee > 0.009) S.txns.push({ id: uid(), type: 'expense', amount: fee, categoryId: 'bills', accountId: out.accountId, toAccountId: null, date: out.date, time: out.time, note: 'رسوم تحويل', createdAt: new Date().toISOString(), source: out.source || 'manual' });
@@ -1158,8 +1194,9 @@
     })) || null;
   }
   // رساله فيها رقمين كروت ليك على حسابين مختلفين = تحويل بين حساباتك (من مين لمين)
-  function ownCardTransfer(body) {
-    const list = MasroofySms.cardsIn(body || '').map(x => Object.assign({}, x, { acc: cardOwner(x.card) })).filter(x => x.acc);
+  function ownCardTransfer(body, saved) {
+    const found = saved ? saved.map(x => { const [card, role] = x.split(':'); return { card, role }; }) : MasroofySms.cardsIn(body || '');
+    const list = found.map(x => Object.assign({}, x, { acc: cardOwner(x.card) })).filter(x => x.acc);
     if (new Set(list.map(x => x.acc.id)).size < 2) return null;
     const to = list.find(x => x.role === 'to');
     const from = list.find(x => x.role === 'from' && (!to || x.acc.id !== to.acc.id)) || list.find(x => !to || x.acc.id !== to.acc.id);
@@ -1215,8 +1252,9 @@
       const msgs = ((res && res.messages) || []).filter(m => +m.date > since);
       const newest = msgs.reduce((m, x) => Math.max(m, +x.date || 0), since);
       const added = ingestSms(msgs);
-      S.settings.sms.lastSync = Math.max(S.settings.sms.lastSync || 0, newest);
-      save();
+      const prevSync = S.settings.sms.lastSync || 0;
+      S.settings.sms.lastSync = Math.max(prevSync, newest);
+      if (S.settings.sms.lastSync !== prevSync) markDirty();
       if (added.length || added.pending.length) announceSms(added); else if (opts.manual) toast('مفيش رسايل جديدة');
     } catch (e) {
       if (String(e && (e.code || e.message)).includes('PERMISSION')) { S.settings.sms.enabled = false; save(); if (opts.manual) smsGuide(); }
@@ -1271,7 +1309,7 @@
     });
   }
   function doClear(list, everything) {
-    const backup = JSON.stringify({ txns: S.txns, accounts: S.accounts, smsSeen: S.smsSeen, sms: S.settings.sms, def: S.settings.defaultAccount });
+    const backup = { txns: S.txns.map(t => Object.assign({}, t)), accounts: clone(S.accounts), smsSeen: S.smsSeen.slice(), sms: clone(S.settings.sms), def: S.settings.defaultAccount };
     const gone = new Set(list.map(t => t.id));
     S.txns = S.txns.filter(t => !gone.has(t.id));
     if (everything) { S.smsSeen = []; S.settings.sms.lastSync = Date.now(); }
@@ -1288,7 +1326,7 @@
     });
     save(); closeSheet(); render();
     toast(`اتمسح ${list.length} عملية`, 'تراجع', () => {
-      const b = JSON.parse(backup);
+      const b = backup;
       S.txns = b.txns; S.accounts = b.accounts; S.smsSeen = b.smsSeen; S.settings.sms = b.sms; S.settings.defaultAccount = b.def;
       save(); render(); toast('رجعت ✓');
     });
@@ -1371,13 +1409,13 @@
     const a = accById(accId); if (!a) return false;
     const label = card && pid ? `«${senderLabel(pid)}» (كارت ${card})` : card ? `كارت ${card}` : `«${senderLabel(pid)}»`;
     toast(`اتعدلت ✓ · تخلي رسايل ${esc(label)} تتسجل دايماً على «${esc(a.name)}»؟`, 'أيوه، دايماً', () => {
-      const before = JSON.stringify({ txns: S.txns, accounts: S.accounts, map: S.settings.sms.senderMap });
+      const before = { txns: S.txns.map(t => Object.assign({}, t)), accounts: clone(S.accounts), map: clone(S.settings.sms.senderMap) };
       if (card) linkCard(card, a.id);
       if (pid) S.settings.sms.senderMap[pid] = a.id;
       const moved = moveSenderTxns(pid, a.id, card);
       save(); render();
       toast(`تمام، رسايل ${esc(label)} هتروح لـ «${esc(a.name)}»${moved ? ` · واتنقل ${moved} عملية قديمة` : ''}`, 'تراجع', () => {
-        const b = JSON.parse(before); S.txns = b.txns; S.accounts = b.accounts; S.settings.sms.senderMap = b.map; save(); render(); toast('رجعت ✓');
+        S.txns = before.txns; S.accounts = before.accounts; S.settings.sms.senderMap = before.map; save(); render(); toast('رجعت ✓');
       });
     });
     return true;
@@ -1654,7 +1692,7 @@
     });
     const newest = S.txns.reduce((m, t) => Math.max(m, Date.parse(t.createdAt || 0) || 0), since);
     if (newest > since) { nt.lastCheck = newest; changed = true; }
-    if (changed) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
+    if (changed) markDirty();
   }
 
   async function enableNotifications() {
@@ -2243,15 +2281,15 @@
       $('#ctAcc', sh).onchange = e => { otherId = e.target.value; draw(); };
       $('#ctNo', sh).onclick = closeSheet;
       $('#ctOk', sh).onclick = () => {
-        const before = JSON.stringify({ txns: S.txns, accounts: S.accounts });
+        const before = { txns: S.txns.map(t => Object.assign({}, t)), accounts: clone(S.accounts) };
         const other = accById(otherId);
         const dup = $('#ctDup', sh) && $('#ctDup', sh).checked ? guess : null;
         if (dup) S.txns = S.txns.filter(x => x !== dup);
         Object.assign(t, isOut ? { toAccountId: other.id } : { accountId: other.id, toAccountId: t.accountId }, { type: 'transfer', categoryId: null, note: 'تحويل بين حساباتك' });
-        if (dup && dup.sms) t.sms = [t.sms, dup.sms].filter(Boolean).join('\n\n');
+        if (dup && dup.sms && !t.sms) t.sms = dup.sms;
         if ($('#ctRemember', sh) && $('#ctRemember', sh).checked) { const target = other; target.ownIds = target.ownIds || []; if (!target.ownIds.includes(recip)) target.ownIds.push(recip); }
         save(); closeSheet(); render();
-        toast(`بقت تحويل بين حساباتك ✓${dup ? ' · واتمسح التكرار' : ''}`, 'تراجع', () => { const b2 = JSON.parse(before); S.txns = b2.txns; S.accounts = b2.accounts; save(); render(); });
+        toast(`بقت تحويل بين حساباتك ✓${dup ? ' · واتمسح التكرار' : ''}`, 'تراجع', () => { S.txns = before.txns; S.accounts = before.accounts; save(); render(); });
       };
     });
     draw();
@@ -2260,7 +2298,7 @@
   // يلاقي كل التحويلات بين حساباتك اللي اتسجلت مصروف ودخل، وتصلّحهم مره واحده
   function ownCardSingles(exclude) {
     const skip = new Set((exclude || []).flatMap(x => [x.out.id, x.inc.id]));
-    return S.txns.filter(t => t.type !== 'transfer' && t.sms && !skip.has(t.id) && !debtLinked(t)).map(t => ({ t, oc: ownCardTransfer(t.sms) })).filter(x => x.oc);
+    return S.txns.filter(t => t.type !== 'transfer' && (t.sms || t.smsCards) && !skip.has(t.id) && !debtLinked(t)).map(t => ({ t, oc: ownCardTransfer(t.sms, t.sms ? null : t.smsCards) })).filter(x => x.oc);
   }
   function fixTransfersSheet() {
     const pairs = findOwnPairs(2 * 86400e3);
@@ -2275,7 +2313,7 @@
       <div class="actions"><button class="btn" id="fxNo">إلغاء</button><button class="btn primary" id="fxOk">صلّح المتعلّم عليهم</button></div>`, sh => {
       $('#fxNo', sh).onclick = closeSheet;
       $('#fxOk', sh).onclick = () => {
-        const before = JSON.stringify(S.txns);
+        const before = S.txns.map(t => Object.assign({}, t));
         const chosen = $$('[data-pair]', sh).filter(c => c.checked).map(c => pairs[+c.dataset.pair]);
         chosen.forEach(x => mergePair(x.out, x.inc));
         const ones = $$('[data-single]', sh).filter(c => c.checked).map(c => singles[+c.dataset.single]);
@@ -2284,12 +2322,13 @@
         ones.forEach(x => { if (S.txns.includes(x.t) && dupOfTransfer(x.t)) S.txns = S.txns.filter(t => t !== x.t); });
         chosen.push(...ones);
         save(); closeSheet(); render();
-        toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = JSON.parse(before); save(); render(); });
+        toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = before; save(); render(); });
       };
     });
   }
 
   /* ---------- تشغيل ---------- */
+  if (compactState(false)) markDirty();
   applyTheme();
   go('home');
   if ('serviceWorker' in navigator && !isNative && location.protocol === 'https:') {
@@ -2300,6 +2339,7 @@
     if (App && App.addListener) {
       App.addListener('backButton', () => { if ($('#scrim')) closeSheet(); else if (sel) { sel = null; renderTx(); } else if (view !== 'home') go('home'); else App.exitApp(); });
       App.addListener('resume', () => { smsSync(); pushWidget(); });
+      App.addListener('pause', () => flushSave());
       App.addListener('appUrlOpen', e => handleWidgetUrl(e && e.url));
       const LN = notifPlugin();
       if (LN && LN.addListener) LN.addListener('localNotificationActionPerformed', e => { const u = e && e.notification && e.notification.extra && e.notification.extra.url; if (u) handleWidgetUrl(u); });
