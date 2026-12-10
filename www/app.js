@@ -83,7 +83,10 @@
   let S = load();
   // الحفظ بيتجمع: كل الـ save() في نفس الخطوه = كتابه واحده بعدها على طول، وبيتكتب كمان لما التطبيق يروح الخلفيه.
   let dirty = false, saveTimer = null, storageFull = false;
-  function markDirty() { dirty = true; if (!saveTimer) saveTimer = setTimeout(flushSave, 0); }
+  let dataVer = 0;
+  const memo = new Map(); let memoVer = -1;
+  function cached(key, fn) { if (memoVer !== dataVer) { memo.clear(); memoVer = dataVer; } if (!memo.has(key)) memo.set(key, fn()); return memo.get(key); }
+  function markDirty() { dataVer++; dirty = true; if (!saveTimer) saveTimer = setTimeout(flushSave, 0); }
   function save() { markDirty(); pushWidget(); }
   function flushSave() {
     clearTimeout(saveTimer); saveTimer = null;
@@ -156,6 +159,18 @@
   const monthKey = (y, m) => y + '-' + String(m + 1).padStart(2, '0');
   const inMonth = t => t.date.slice(0, 7) === monthKey(cur.y, cur.m);
 
+  function balanceMap() {
+    return cached('balances', () => {
+      const m = new Map(S.accounts.map(a => [a.id, +a.initial || 0]));
+      const add = (id, v) => { if (m.has(id)) m.set(id, m.get(id) + v); };
+      S.txns.forEach(t => {
+        if (t.type === 'expense') add(t.accountId, -t.amount);
+        else if (t.type === 'income') add(t.accountId, t.amount);
+        else if (t.type === 'transfer') { add(t.accountId, -t.amount); add(t.toAccountId, t.amount); }
+      });
+      return m;
+    });
+  }
   function balance(accId) {
     const a = accById(accId); let b = a ? +a.initial || 0 : 0;
     S.txns.forEach(t => {
@@ -223,7 +238,8 @@
   function renderHome() {
     const el = $('#v-home');
     const { list, spent, income, byCat } = monthStats();
-    const total = S.accounts.reduce((s, a) => s + balance(a.id), 0);
+    const bals = balanceMap();
+    const total = S.accounts.reduce((s, a) => s + (bals.get(a.id) || 0), 0);
     const cur$ = esc(S.settings.currency);
     const hasAny = S.txns.length > 0;
 
@@ -238,7 +254,7 @@
         </div>
       </div>
       <div class="accounts-strip">
-        ${S.accounts.map(a => `<button class="acc-chip" data-acc="${esc(a.id)}"><span class="n"><span class="acc-dot" style="background:${ACC_COLORS[a.type] || ACC_COLORS.other}"></span>${esc(a.name)}</span><span class="b">${money(balance(a.id))}</span></button>`).join('')}
+        ${S.accounts.map(a => `<button class="acc-chip" data-acc="${esc(a.id)}"><span class="n"><span class="acc-dot" style="background:${ACC_COLORS[a.type] || ACC_COLORS.other}"></span>${esc(a.name)}</span><span class="b">${money(bals.get(a.id) || 0)}</span></button>`).join('')}
       </div>`;
 
     if (S.budget.monthly > 0) {
@@ -258,7 +274,7 @@
     if (storageFull) html += `<div class="card warn-card"><b>⚠️ مساحة التخزين اتملت</b><p class="hint">آخر تعديلاتك مش متحفظة. اعمل نسخة احتياطية، وبعدين صغّر البيانات (نص الرسايل القديمة بس هيتشال، العمليات نفسها مش هتتلمس).</p>
       <div class="actions"><button class="btn primary" id="sfBackup">نسخة احتياطية</button><button class="btn" id="sfCompact">صغّر البيانات</button></div></div>`;
     const ownPairs = findOwnPairs(2 * 86400e3);
-    const ownN = ownPairs.length + ownCardSingles(ownPairs).length;
+    const ownN = ownPairs.length + ownCardSingles().length;
     if (ownN) html += `<button class="card pend-card" id="fixPairs"><span>⇄ لقيت <b class="num">${ownN}</b> ${ownN === 1 ? 'تحويل' : 'تحويلات'} بين حساباتك متسجلين مصروف أو دخل</span><span class="link">صلّح</span></button>`;
     html += limitsCard(true);
 
@@ -287,7 +303,7 @@
 
     html += `<div class="card"><div class="card-head"><h2>الصرف اليومي</h2><span class="sub">متوسط ${money(spent / dayCountForAvg())} في اليوم</span></div>${dailyBars()}</div>`;
 
-    html += `<div class="card"><div class="card-head"><h2>آخر العمليات</h2><button class="link" id="seeAll">عرض الكل</button></div><div class="list">${S.txns.slice().sort(sortTx).slice(0, 6).map(txRow).join('')}</div></div>`;
+    html += `<div class="card"><div class="card-head"><h2>آخر العمليات</h2><button class="link" id="seeAll">عرض الكل</button></div><div class="list">${latestTxns(S.txns, 6).map(txRow).join('')}</div></div>`;
     el.innerHTML = html; bindHome(el);
   }
   function dayCountForAvg() {
@@ -354,6 +370,17 @@
   function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
   function shortNum(v) { return v >= 1000 ? (v / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k' : String(Math.round(v)); }
 
+  // أحدث n عمليات في لفه واحده (بدل ترتيب كل العمليات)
+  function latestTxns(list, n) {
+    const top = [];
+    list.forEach(t => {
+      if (top.length < n || sortTx(t, top[top.length - 1]) < 0) {
+        let i = top.length; while (i > 0 && sortTx(t, top[i - 1]) < 0) i--;
+        top.splice(i, 0, t); if (top.length > n) top.pop();
+      }
+    });
+    return top;
+  }
   const sortTx = (a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt);
   function txRow(t, selSet) {
     if (!(selSet instanceof Set)) selSet = null;
@@ -463,14 +490,15 @@
   /* ---------- الحسابات ---------- */
   function renderAcc() {
     const el = $('#v-acc');
-    const total = S.accounts.reduce((s, a) => s + balance(a.id), 0);
+    const bals = balanceMap();
+    const total = S.accounts.reduce((s, a) => s + (bals.get(a.id) || 0), 0);
     el.innerHTML = `
       <div class="card">
         <div class="card-head"><h2>حساباتك</h2><span class="sub">الإجمالي ${money(total)} ${esc(S.settings.currency)}</span></div>
         <div class="list">${S.accounts.map(a => `
           <button class="tx" data-edit-acc="${esc(a.id)}"><span class="tx-ic" style="background:color-mix(in srgb, ${ACC_COLORS[a.type] || ACC_COLORS.other} 16%, var(--surface));color:${ACC_COLORS[a.type] || ACC_COLORS.other}">${accIcon(a.type)}</span>
           <span class="tx-main"><div class="tx-t">${esc(a.name)}</div><div class="tx-s">${(sp => sp ? `صرفت منه ${fmt(sp)} في ${MONTHS[cur.m]}` : `مصرفتش منه حاجة في ${MONTHS[cur.m]}`)(S.txns.filter(t => inMonth(t) && t.type === 'expense' && t.accountId === a.id).reduce((x, t) => x + t.amount, 0))}${a.id === S.settings.defaultAccount ? ' · الافتراضي' : ''}</div></span>
-          <span class="tx-a num">${fmt(balance(a.id))}</span></button>`).join('')}</div>
+          <span class="tx-a num">${fmt(bals.get(a.id) || 0)}</span></button>`).join('')}</div>
       </div>
       <div class="actions"><button class="btn" id="cashCount">عدّ الكاش اللي معاك</button><button class="btn" id="fixTr">صلّح التحويلات بين حساباتك</button></div>
       <div class="actions"><button class="btn primary" id="addAcc">+ حساب جديد</button><button class="btn" id="doTransfer">⇄ تحويل بين حساباتك</button></div>
@@ -1151,20 +1179,42 @@
   const transferish = t => (t.type === 'expense' && (t.categoryId === 'transfer_out' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))))
     || (t.type === 'income' && (t.categoryId === 'transfer_in' || t.categoryId === 'other_in' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))));
   const closeAmounts = (a, b) => Math.abs(a - b) <= Math.max(2, Math.min(a, b) * 0.01); // بنسيب مكان لرسوم التحويل
-  function debtLinked(t) { return (S.debts || []).some(d => d.txnId === t.id || (d.payments || []).some(x => x.txnId === t.id)); }
+  function debtLinkedIds() { return cached('debtIds', () => { const ids = new Set(); (S.debts || []).forEach(d => { if (d.txnId) ids.add(d.txnId); (d.payments || []).forEach(x => x.txnId && ids.add(x.txnId)); }); return ids; }); }
+  function debtLinked(t) { return debtLinkedIds().has(t.id); }
+  // «شكلها تحويل؟» بتتحسب مره واحده لكل عمليه، وتتعاد بس لو نوعها أو كلامها اتغير
+  const xferMemo = new WeakMap();
+  function transferishCached(t) {
+    const sig = t.type + '|' + t.categoryId + '|' + (t.note || '') + '|' + (t.sms ? t.sms.length : 0);
+    const m = xferMemo.get(t);
+    if (m && m.sig === sig) return m.v;
+    const v = transferish(t); xferMemo.set(t, { sig, v }); return v;
+  }
 
   // بيدوّر على أزواج: مصروف من حساب + دخل في حساب تاني بنفس المبلغ تقريباً وفي نفس الوقت تقريباً
   function findOwnPairs(windowMs, mustInclude) {
-    const outs = S.txns.filter(t => t.type === 'expense' && transferish(t) && !debtLinked(t));
-    const ins = S.txns.filter(t => t.type === 'income' && transferish(t) && !debtLinked(t));
+    if (!mustInclude) return cached('pairs' + windowMs, () => computeOwnPairs(windowMs));
+    return computeOwnPairs(windowMs, mustInclude);
+  }
+  function computeOwnPairs(windowMs, mustInclude) {
+    const debts = debtLinkedIds();
+    const outs = [], ins = [];
+    S.txns.forEach(t => {
+      if ((t.type !== 'expense' && t.type !== 'income') || debts.has(t.id) || !transferishCached(t)) return;
+      (t.type === 'expense' ? outs : ins).push(t);
+    });
+    // الإيداعات مترتبه بالوقت، ولكل خصم بندوّر في الشباك اللي حواليه بس
+    const insT = ins.map(t => ({ t, time: tTime(t) })).sort((a, b) => a.time - b.time);
     const used = new Set(), pairs = [];
-    outs.sort((a, b) => tTime(a) - tTime(b)).forEach(out => {
+    outs.map(t => ({ t, time: tTime(t) })).sort((a, b) => a.time - b.time).forEach(({ t: out, time }) => {
+      let lo = 0, hi = insT.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (insT[mid].time < time - windowMs) lo = mid + 1; else hi = mid; }
       let best = null, bestDt = Infinity;
-      ins.forEach(inc => {
-        if (used.has(inc.id) || inc.accountId === out.accountId || !closeAmounts(out.amount, inc.amount)) return;
-        const dt = Math.abs(tTime(inc) - tTime(out));
-        if (dt <= windowMs && dt < bestDt) { best = inc; bestDt = dt; }
-      });
+      for (let i = lo; i < insT.length && insT[i].time <= time + windowMs; i++) {
+        const inc = insT[i].t;
+        if (used.has(inc.id) || inc.accountId === out.accountId || !closeAmounts(out.amount, inc.amount)) continue;
+        const dt = Math.abs(insT[i].time - time);
+        if (dt < bestDt) { best = inc; bestDt = dt; }
+      }
       if (!best) return;
       if (mustInclude && !mustInclude.includes(out) && !mustInclude.includes(best)) return;
       used.add(best.id); pairs.push({ out, inc: best });
@@ -2296,9 +2346,21 @@
   }
 
   // يلاقي كل التحويلات بين حساباتك اللي اتسجلت مصروف ودخل، وتصلّحهم مره واحده
+  const cardsMemo = new WeakMap();
+  function cardsOfTxn(t) {
+    if (!t.sms) return t.smsCards || null;
+    const m = cardsMemo.get(t);
+    if (m && m.sms === t.sms) return m.v;
+    const v = MasroofySms.cardsIn(t.sms).map(x => x.card + ':' + x.role); cardsMemo.set(t, { sms: t.sms, v }); return v;
+  }
   function ownCardSingles(exclude) {
+    if (!exclude) return cached('singles', () => ownCardSinglesNow(findOwnPairs(2 * 86400e3)));
+    return ownCardSinglesNow(exclude);
+  }
+  function ownCardSinglesNow(exclude) {
     const skip = new Set((exclude || []).flatMap(x => [x.out.id, x.inc.id]));
-    return S.txns.filter(t => t.type !== 'transfer' && (t.sms || t.smsCards) && !skip.has(t.id) && !debtLinked(t)).map(t => ({ t, oc: ownCardTransfer(t.sms, t.sms ? null : t.smsCards) })).filter(x => x.oc);
+    const debts = debtLinkedIds();
+    return S.txns.filter(t => t.type !== 'transfer' && (t.sms || t.smsCards) && !skip.has(t.id) && !debts.has(t.id)).map(t => { const cs = cardsOfTxn(t); return { t, oc: cs && cs.length >= 2 ? ownCardTransfer(null, cs) : null }; }).filter(x => x.oc);
   }
   function fixTransfersSheet() {
     const pairs = findOwnPairs(2 * 86400e3);
