@@ -81,7 +81,40 @@
     return d;
   }
   let S = load();
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } pushWidget(); }
+  // الحفظ بيتجمع: كل الـ save() في نفس الخطوه = كتابه واحده بعدها على طول، وبيتكتب كمان لما التطبيق يروح الخلفيه.
+  let dirty = false, saveTimer = null, storageFull = false;
+  let dataVer = 0;
+  const memo = new Map(); let memoVer = -1;
+  function cached(key, fn) { if (memoVer !== dataVer) { memo.clear(); memoVer = dataVer; } if (!memo.has(key)) memo.set(key, fn()); return memo.get(key); }
+  function markDirty() { dataVer++; dirty = true; if (!saveTimer) saveTimer = setTimeout(flushSave, 0); }
+  function save() { markDirty(); pushWidget(); }
+  function flushSave() {
+    clearTimeout(saveTimer); saveTimer = null;
+    if (!dirty) return true;
+    dirty = false;
+    try { localStorage.setItem(KEY, JSON.stringify(S)); if (storageFull) { storageFull = false; render(); } return true; } catch (e) { /* المساحه اتملت؟ نصغّر ونجرب تاني */ }
+    if (compactState(true)) { try { localStorage.setItem(KEY, JSON.stringify(S)); return true; } catch (e) { /* لسه مليانه */ } }
+    dirty = true;
+    if (!storageFull) { storageFull = true; render(); }
+    toast('⚠️ مساحة التخزين اتملت وآخر تعديلاتك مش متحفظة. اعمل نسخة احتياطية دلوقتي', 'نسخة احتياطية', exportJson);
+    return false;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+  window.addEventListener('pagehide', flushSave);
+
+  // نص الرساله الكامل بيتشال من العمليات القديمه (أكبر حاجه في البيانات). بنسيب أرقام الكروت لو فيها كارتين.
+  const SMS_KEEP_DAYS = 60;
+  function compactState(aggressive) {
+    const cutoff = iso(new Date(Date.now() - (aggressive ? 14 : SMS_KEEP_DAYS) * 86400e3));
+    let n = 0;
+    S.txns.forEach(t => {
+      if (!t.sms || t.date >= cutoff) return;
+      if (!t.smsCards && window.MasroofySms) { const cs = MasroofySms.cardsIn(t.sms).map(x => x.card + ':' + x.role); if (cs.length >= 2) t.smsCards = cs; }
+      delete t.sms; n++;
+    });
+    if (aggressive && S.smsSeen.length > 1500) { S.smsSeen = S.smsSeen.slice(-1500); n++; }
+    return n > 0;
+  }
 
   // ويدجت الشاشه الرئيسيه (أندرويد): صرف النهارده والشهر
   let widgetTimer;
@@ -126,6 +159,18 @@
   const monthKey = (y, m) => y + '-' + String(m + 1).padStart(2, '0');
   const inMonth = t => t.date.slice(0, 7) === monthKey(cur.y, cur.m);
 
+  function balanceMap() {
+    return cached('balances', () => {
+      const m = new Map(S.accounts.map(a => [a.id, +a.initial || 0]));
+      const add = (id, v) => { if (m.has(id)) m.set(id, m.get(id) + v); };
+      S.txns.forEach(t => {
+        if (t.type === 'expense') add(t.accountId, -t.amount);
+        else if (t.type === 'income') add(t.accountId, t.amount);
+        else if (t.type === 'transfer') { add(t.accountId, -t.amount); add(t.toAccountId, t.amount); }
+      });
+      return m;
+    });
+  }
   function balance(accId) {
     const a = accById(accId); let b = a ? +a.initial || 0 : 0;
     S.txns.forEach(t => {
@@ -193,7 +238,8 @@
   function renderHome() {
     const el = $('#v-home');
     const { list, spent, income, byCat } = monthStats();
-    const total = S.accounts.reduce((s, a) => s + balance(a.id), 0);
+    const bals = balanceMap();
+    const total = S.accounts.reduce((s, a) => s + (bals.get(a.id) || 0), 0);
     const cur$ = esc(S.settings.currency);
     const hasAny = S.txns.length > 0;
 
@@ -208,7 +254,7 @@
         </div>
       </div>
       <div class="accounts-strip">
-        ${S.accounts.map(a => `<button class="acc-chip" data-acc="${esc(a.id)}"><span class="n"><span class="acc-dot" style="background:${ACC_COLORS[a.type] || ACC_COLORS.other}"></span>${esc(a.name)}</span><span class="b">${money(balance(a.id))}</span></button>`).join('')}
+        ${S.accounts.map(a => `<button class="acc-chip" data-acc="${esc(a.id)}"><span class="n"><span class="acc-dot" style="background:${ACC_COLORS[a.type] || ACC_COLORS.other}"></span>${esc(a.name)}</span><span class="b">${money(bals.get(a.id) || 0)}</span></button>`).join('')}
       </div>`;
 
     if (S.budget.monthly > 0) {
@@ -225,8 +271,10 @@
       </div>`;
     }
 
+    if (storageFull) html += `<div class="card warn-card"><b>⚠️ مساحة التخزين اتملت</b><p class="hint">آخر تعديلاتك مش متحفظة. اعمل نسخة احتياطية، وبعدين صغّر البيانات (نص الرسايل القديمة بس هيتشال، العمليات نفسها مش هتتلمس).</p>
+      <div class="actions"><button class="btn primary" id="sfBackup">نسخة احتياطية</button><button class="btn" id="sfCompact">صغّر البيانات</button></div></div>`;
     const ownPairs = findOwnPairs(2 * 86400e3);
-    const ownN = ownPairs.length + ownCardSingles(ownPairs).length;
+    const ownN = ownPairs.length + ownCardSingles().length;
     if (ownN) html += `<button class="card pend-card" id="fixPairs"><span>⇄ لقيت <b class="num">${ownN}</b> ${ownN === 1 ? 'تحويل' : 'تحويلات'} بين حساباتك متسجلين مصروف أو دخل</span><span class="link">صلّح</span></button>`;
     html += limitsCard(true);
 
@@ -255,7 +303,7 @@
 
     html += `<div class="card"><div class="card-head"><h2>الصرف اليومي</h2><span class="sub">متوسط ${money(spent / dayCountForAvg())} في اليوم</span></div>${dailyBars()}</div>`;
 
-    html += `<div class="card"><div class="card-head"><h2>آخر العمليات</h2><button class="link" id="seeAll">عرض الكل</button></div><div class="list">${S.txns.slice().sort(sortTx).slice(0, 6).map(txRow).join('')}</div></div>`;
+    html += `<div class="card"><div class="card-head"><h2>آخر العمليات</h2><button class="link" id="seeAll">عرض الكل</button></div><div class="list">${latestTxns(S.txns, 6).map(txRow).join('')}</div></div>`;
     el.innerHTML = html; bindHome(el);
   }
   function dayCountForAvg() {
@@ -266,6 +314,8 @@
   function bindHome(el) {
     bindLimits(el);
     const fp = $('#fixPairs', el); if (fp) fp.addEventListener('click', fixTransfersSheet);
+    const sfb = $('#sfBackup', el); if (sfb) sfb.addEventListener('click', exportJson);
+    const sfc = $('#sfCompact', el); if (sfc) sfc.addEventListener('click', () => { compactState(true); dirty = true; toast(flushSave() ? 'اتحفظ ✓ صغّرنا البيانات' : 'لسه مليانة، اعمل نسخة احتياطية وامسح رسايل قديمة من الإعدادات'); render(); });
     $$('[data-example]', el).forEach(b => b.addEventListener('click', () => { $('#smartInput').value = b.dataset.example; handleText(b.dataset.example); }));
     const demo = $('#loadDemo', el); if (demo) demo.addEventListener('click', loadDemo);
     const pend = $('#pendOpen', el); if (pend) pend.addEventListener('click', pendingSheet);
@@ -320,6 +370,17 @@
   function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
   function shortNum(v) { return v >= 1000 ? (v / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k' : String(Math.round(v)); }
 
+  // أحدث n عمليات في لفه واحده (بدل ترتيب كل العمليات)
+  function latestTxns(list, n) {
+    const top = [];
+    list.forEach(t => {
+      if (top.length < n || sortTx(t, top[top.length - 1]) < 0) {
+        let i = top.length; while (i > 0 && sortTx(t, top[i - 1]) < 0) i--;
+        top.splice(i, 0, t); if (top.length > n) top.pop();
+      }
+    });
+    return top;
+  }
   const sortTx = (a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt);
   function txRow(t, selSet) {
     if (!(selSet instanceof Set)) selSet = null;
@@ -429,14 +490,15 @@
   /* ---------- الحسابات ---------- */
   function renderAcc() {
     const el = $('#v-acc');
-    const total = S.accounts.reduce((s, a) => s + balance(a.id), 0);
+    const bals = balanceMap();
+    const total = S.accounts.reduce((s, a) => s + (bals.get(a.id) || 0), 0);
     el.innerHTML = `
       <div class="card">
         <div class="card-head"><h2>حساباتك</h2><span class="sub">الإجمالي ${money(total)} ${esc(S.settings.currency)}</span></div>
         <div class="list">${S.accounts.map(a => `
           <button class="tx" data-edit-acc="${esc(a.id)}"><span class="tx-ic" style="background:color-mix(in srgb, ${ACC_COLORS[a.type] || ACC_COLORS.other} 16%, var(--surface));color:${ACC_COLORS[a.type] || ACC_COLORS.other}">${accIcon(a.type)}</span>
           <span class="tx-main"><div class="tx-t">${esc(a.name)}</div><div class="tx-s">${(sp => sp ? `صرفت منه ${fmt(sp)} في ${MONTHS[cur.m]}` : `مصرفتش منه حاجة في ${MONTHS[cur.m]}`)(S.txns.filter(t => inMonth(t) && t.type === 'expense' && t.accountId === a.id).reduce((x, t) => x + t.amount, 0))}${a.id === S.settings.defaultAccount ? ' · الافتراضي' : ''}</div></span>
-          <span class="tx-a num">${fmt(balance(a.id))}</span></button>`).join('')}</div>
+          <span class="tx-a num">${fmt(bals.get(a.id) || 0)}</span></button>`).join('')}</div>
       </div>
       <div class="actions"><button class="btn" id="cashCount">عدّ الكاش اللي معاك</button><button class="btn" id="fixTr">صلّح التحويلات بين حساباتك</button></div>
       <div class="actions"><button class="btn primary" id="addAcc">+ حساب جديد</button><button class="btn" id="doTransfer">⇄ تحويل بين حساباتك</button></div>
@@ -1055,6 +1117,7 @@
     createdAccounts = [];
     const seen = new Set(S.smsSeen);
     const added = [], pending = [];
+    const seenBefore = S.smsSeen.length;
     const review = S.settings.sms.review && !opts.pasted;
     messages.slice().sort((a, b) => a.date - b.date).forEach(m => {
       if (!opts.pasted && MasroofySms.isPhoneSender(m.address)) return; // رسايل الناس العاديه
@@ -1073,8 +1136,9 @@
     if (S.smsSeen.length > 4000) S.smsSeen = S.smsSeen.slice(-3000);
     if (S.settings.sms.pair) pairOwnTransfers(added);
     calibrate(added);
-    save();
-    const out = added.filter(r => S.txns.includes(r));
+    if (added.length || pending.length || S.smsSeen.length !== seenBefore) { compactState(false); save(); }
+    const inTxns = new Set(S.txns);
+    const out = added.filter(r => inTxns.has(r));
     out.pending = pending;
     return out;
   }
@@ -1115,20 +1179,42 @@
   const transferish = t => (t.type === 'expense' && (t.categoryId === 'transfer_out' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))))
     || (t.type === 'income' && (t.categoryId === 'transfer_in' || t.categoryId === 'other_in' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))));
   const closeAmounts = (a, b) => Math.abs(a - b) <= Math.max(2, Math.min(a, b) * 0.01); // بنسيب مكان لرسوم التحويل
-  function debtLinked(t) { return (S.debts || []).some(d => d.txnId === t.id || (d.payments || []).some(x => x.txnId === t.id)); }
+  function debtLinkedIds() { return cached('debtIds', () => { const ids = new Set(); (S.debts || []).forEach(d => { if (d.txnId) ids.add(d.txnId); (d.payments || []).forEach(x => x.txnId && ids.add(x.txnId)); }); return ids; }); }
+  function debtLinked(t) { return debtLinkedIds().has(t.id); }
+  // «شكلها تحويل؟» بتتحسب مره واحده لكل عمليه، وتتعاد بس لو نوعها أو كلامها اتغير
+  const xferMemo = new WeakMap();
+  function transferishCached(t) {
+    const sig = t.type + '|' + t.categoryId + '|' + (t.note || '') + '|' + (t.sms ? t.sms.length : 0);
+    const m = xferMemo.get(t);
+    if (m && m.sig === sig) return m.v;
+    const v = transferish(t); xferMemo.set(t, { sig, v }); return v;
+  }
 
   // بيدوّر على أزواج: مصروف من حساب + دخل في حساب تاني بنفس المبلغ تقريباً وفي نفس الوقت تقريباً
   function findOwnPairs(windowMs, mustInclude) {
-    const outs = S.txns.filter(t => t.type === 'expense' && transferish(t) && !debtLinked(t));
-    const ins = S.txns.filter(t => t.type === 'income' && transferish(t) && !debtLinked(t));
+    if (!mustInclude) return cached('pairs' + windowMs, () => computeOwnPairs(windowMs));
+    return computeOwnPairs(windowMs, mustInclude);
+  }
+  function computeOwnPairs(windowMs, mustInclude) {
+    const debts = debtLinkedIds();
+    const outs = [], ins = [];
+    S.txns.forEach(t => {
+      if ((t.type !== 'expense' && t.type !== 'income') || debts.has(t.id) || !transferishCached(t)) return;
+      (t.type === 'expense' ? outs : ins).push(t);
+    });
+    // الإيداعات مترتبه بالوقت، ولكل خصم بندوّر في الشباك اللي حواليه بس
+    const insT = ins.map(t => ({ t, time: tTime(t) })).sort((a, b) => a.time - b.time);
     const used = new Set(), pairs = [];
-    outs.sort((a, b) => tTime(a) - tTime(b)).forEach(out => {
+    outs.map(t => ({ t, time: tTime(t) })).sort((a, b) => a.time - b.time).forEach(({ t: out, time }) => {
+      let lo = 0, hi = insT.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (insT[mid].time < time - windowMs) lo = mid + 1; else hi = mid; }
       let best = null, bestDt = Infinity;
-      ins.forEach(inc => {
-        if (used.has(inc.id) || inc.accountId === out.accountId || !closeAmounts(out.amount, inc.amount)) return;
-        const dt = Math.abs(tTime(inc) - tTime(out));
-        if (dt <= windowMs && dt < bestDt) { best = inc; bestDt = dt; }
-      });
+      for (let i = lo; i < insT.length && insT[i].time <= time + windowMs; i++) {
+        const inc = insT[i].t;
+        if (used.has(inc.id) || inc.accountId === out.accountId || !closeAmounts(out.amount, inc.amount)) continue;
+        const dt = Math.abs(insT[i].time - time);
+        if (dt < bestDt) { best = inc; bestDt = dt; }
+      }
       if (!best) return;
       if (mustInclude && !mustInclude.includes(out) && !mustInclude.includes(best)) return;
       used.add(best.id); pairs.push({ out, inc: best });
@@ -1137,7 +1223,7 @@
   }
   function mergePair(out, inc) {
     const fee = Math.round((out.amount - inc.amount) * 100) / 100;
-    Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, amount: Math.min(out.amount, inc.amount), note: 'تحويل بين حساباتك', sms: [out.sms, inc.sms].filter(Boolean).join('\n\n') || undefined });
+    Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, amount: Math.min(out.amount, inc.amount), note: 'تحويل بين حساباتك', sms: out.sms || inc.sms });
     S.txns = S.txns.filter(t => t !== inc);
     // لو الخصم أكبر من اللي وصل، الفرق رسوم تحويل
     if (fee > 0.009) S.txns.push({ id: uid(), type: 'expense', amount: fee, categoryId: 'bills', accountId: out.accountId, toAccountId: null, date: out.date, time: out.time, note: 'رسوم تحويل', createdAt: new Date().toISOString(), source: out.source || 'manual' });
@@ -1158,8 +1244,9 @@
     })) || null;
   }
   // رساله فيها رقمين كروت ليك على حسابين مختلفين = تحويل بين حساباتك (من مين لمين)
-  function ownCardTransfer(body) {
-    const list = MasroofySms.cardsIn(body || '').map(x => Object.assign({}, x, { acc: cardOwner(x.card) })).filter(x => x.acc);
+  function ownCardTransfer(body, saved) {
+    const found = saved ? saved.map(x => { const [card, role] = x.split(':'); return { card, role }; }) : MasroofySms.cardsIn(body || '');
+    const list = found.map(x => Object.assign({}, x, { acc: cardOwner(x.card) })).filter(x => x.acc);
     if (new Set(list.map(x => x.acc.id)).size < 2) return null;
     const to = list.find(x => x.role === 'to');
     const from = list.find(x => x.role === 'from' && (!to || x.acc.id !== to.acc.id)) || list.find(x => !to || x.acc.id !== to.acc.id);
@@ -1211,12 +1298,24 @@
     syncing = true;
     try {
       const since = opts.since != null ? opts.since : (S.settings.sms.lastSync || monthStart());
-      const res = await R.read({ since, limit: 3000 });
-      const msgs = ((res && res.messages) || []).filter(m => +m.date > since);
-      const newest = msgs.reduce((m, x) => Math.max(m, +x.date || 0), since);
-      const added = ingestSms(msgs);
-      S.settings.sms.lastSync = Math.max(S.settings.sms.lastSync || 0, newest);
-      save();
+      // دفعات من الأقدم للأحدث لحد ما نخلص، عشان مفيش رسالة تتعدّى
+      const PAGE = 1000;
+      let cursor = since, newest = since;
+      const added = []; added.pending = [];
+      for (let page = 0; page < 30; page++) {
+        const res = await R.read({ since: cursor, limit: PAGE });
+        const msgs = ((res && res.messages) || []).filter(m => +m.date > cursor);
+        const scanned = res && res.scanned != null ? +res.scanned : msgs.length;
+        const last = res && res.lastDate != null ? +res.lastDate : msgs.reduce((m, x) => Math.max(m, +x.date || 0), cursor);
+        if (msgs.length) { const got = ingestSms(msgs); added.push(...got); added.pending.push(...got.pending); }
+        newest = Math.max(newest, last);
+        if (scanned < PAGE || last <= cursor) break;
+        cursor = last;
+        await new Promise(r => setTimeout(r, 0)); // نسيب الشاشه ترد بين الدفعات
+      }
+      const prevSync = S.settings.sms.lastSync || 0;
+      S.settings.sms.lastSync = Math.max(prevSync, newest);
+      if (S.settings.sms.lastSync !== prevSync) markDirty();
       if (added.length || added.pending.length) announceSms(added); else if (opts.manual) toast('مفيش رسايل جديدة');
     } catch (e) {
       if (String(e && (e.code || e.message)).includes('PERMISSION')) { S.settings.sms.enabled = false; save(); if (opts.manual) smsGuide(); }
@@ -1271,7 +1370,7 @@
     });
   }
   function doClear(list, everything) {
-    const backup = JSON.stringify({ txns: S.txns, accounts: S.accounts, smsSeen: S.smsSeen, sms: S.settings.sms, def: S.settings.defaultAccount });
+    const backup = { txns: S.txns.map(t => Object.assign({}, t)), accounts: clone(S.accounts), smsSeen: S.smsSeen.slice(), sms: clone(S.settings.sms), def: S.settings.defaultAccount };
     const gone = new Set(list.map(t => t.id));
     S.txns = S.txns.filter(t => !gone.has(t.id));
     if (everything) { S.smsSeen = []; S.settings.sms.lastSync = Date.now(); }
@@ -1288,7 +1387,7 @@
     });
     save(); closeSheet(); render();
     toast(`اتمسح ${list.length} عملية`, 'تراجع', () => {
-      const b = JSON.parse(backup);
+      const b = backup;
       S.txns = b.txns; S.accounts = b.accounts; S.smsSeen = b.smsSeen; S.settings.sms = b.sms; S.settings.defaultAccount = b.def;
       save(); render(); toast('رجعت ✓');
     });
@@ -1371,13 +1470,13 @@
     const a = accById(accId); if (!a) return false;
     const label = card && pid ? `«${senderLabel(pid)}» (كارت ${card})` : card ? `كارت ${card}` : `«${senderLabel(pid)}»`;
     toast(`اتعدلت ✓ · تخلي رسايل ${esc(label)} تتسجل دايماً على «${esc(a.name)}»؟`, 'أيوه، دايماً', () => {
-      const before = JSON.stringify({ txns: S.txns, accounts: S.accounts, map: S.settings.sms.senderMap });
+      const before = { txns: S.txns.map(t => Object.assign({}, t)), accounts: clone(S.accounts), map: clone(S.settings.sms.senderMap) };
       if (card) linkCard(card, a.id);
       if (pid) S.settings.sms.senderMap[pid] = a.id;
       const moved = moveSenderTxns(pid, a.id, card);
       save(); render();
       toast(`تمام، رسايل ${esc(label)} هتروح لـ «${esc(a.name)}»${moved ? ` · واتنقل ${moved} عملية قديمة` : ''}`, 'تراجع', () => {
-        const b = JSON.parse(before); S.txns = b.txns; S.accounts = b.accounts; S.settings.sms.senderMap = b.map; save(); render(); toast('رجعت ✓');
+        S.txns = before.txns; S.accounts = before.accounts; S.settings.sms.senderMap = before.map; save(); render(); toast('رجعت ✓');
       });
     });
     return true;
@@ -1654,7 +1753,7 @@
     });
     const newest = S.txns.reduce((m, t) => Math.max(m, Date.parse(t.createdAt || 0) || 0), since);
     if (newest > since) { nt.lastCheck = newest; changed = true; }
-    if (changed) try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
+    if (changed) markDirty();
   }
 
   async function enableNotifications() {
@@ -2243,24 +2342,36 @@
       $('#ctAcc', sh).onchange = e => { otherId = e.target.value; draw(); };
       $('#ctNo', sh).onclick = closeSheet;
       $('#ctOk', sh).onclick = () => {
-        const before = JSON.stringify({ txns: S.txns, accounts: S.accounts });
+        const before = { txns: S.txns.map(t => Object.assign({}, t)), accounts: clone(S.accounts) };
         const other = accById(otherId);
         const dup = $('#ctDup', sh) && $('#ctDup', sh).checked ? guess : null;
         if (dup) S.txns = S.txns.filter(x => x !== dup);
         Object.assign(t, isOut ? { toAccountId: other.id } : { accountId: other.id, toAccountId: t.accountId }, { type: 'transfer', categoryId: null, note: 'تحويل بين حساباتك' });
-        if (dup && dup.sms) t.sms = [t.sms, dup.sms].filter(Boolean).join('\n\n');
+        if (dup && dup.sms && !t.sms) t.sms = dup.sms;
         if ($('#ctRemember', sh) && $('#ctRemember', sh).checked) { const target = other; target.ownIds = target.ownIds || []; if (!target.ownIds.includes(recip)) target.ownIds.push(recip); }
         save(); closeSheet(); render();
-        toast(`بقت تحويل بين حساباتك ✓${dup ? ' · واتمسح التكرار' : ''}`, 'تراجع', () => { const b2 = JSON.parse(before); S.txns = b2.txns; S.accounts = b2.accounts; save(); render(); });
+        toast(`بقت تحويل بين حساباتك ✓${dup ? ' · واتمسح التكرار' : ''}`, 'تراجع', () => { S.txns = before.txns; S.accounts = before.accounts; save(); render(); });
       };
     });
     draw();
   }
 
   // يلاقي كل التحويلات بين حساباتك اللي اتسجلت مصروف ودخل، وتصلّحهم مره واحده
+  const cardsMemo = new WeakMap();
+  function cardsOfTxn(t) {
+    if (!t.sms) return t.smsCards || null;
+    const m = cardsMemo.get(t);
+    if (m && m.sms === t.sms) return m.v;
+    const v = MasroofySms.cardsIn(t.sms).map(x => x.card + ':' + x.role); cardsMemo.set(t, { sms: t.sms, v }); return v;
+  }
   function ownCardSingles(exclude) {
+    if (!exclude) return cached('singles', () => ownCardSinglesNow(findOwnPairs(2 * 86400e3)));
+    return ownCardSinglesNow(exclude);
+  }
+  function ownCardSinglesNow(exclude) {
     const skip = new Set((exclude || []).flatMap(x => [x.out.id, x.inc.id]));
-    return S.txns.filter(t => t.type !== 'transfer' && t.sms && !skip.has(t.id) && !debtLinked(t)).map(t => ({ t, oc: ownCardTransfer(t.sms) })).filter(x => x.oc);
+    const debts = debtLinkedIds();
+    return S.txns.filter(t => t.type !== 'transfer' && (t.sms || t.smsCards) && !skip.has(t.id) && !debts.has(t.id)).map(t => { const cs = cardsOfTxn(t); return { t, oc: cs && cs.length >= 2 ? ownCardTransfer(null, cs) : null }; }).filter(x => x.oc);
   }
   function fixTransfersSheet() {
     const pairs = findOwnPairs(2 * 86400e3);
@@ -2275,7 +2386,7 @@
       <div class="actions"><button class="btn" id="fxNo">إلغاء</button><button class="btn primary" id="fxOk">صلّح المتعلّم عليهم</button></div>`, sh => {
       $('#fxNo', sh).onclick = closeSheet;
       $('#fxOk', sh).onclick = () => {
-        const before = JSON.stringify(S.txns);
+        const before = S.txns.map(t => Object.assign({}, t));
         const chosen = $$('[data-pair]', sh).filter(c => c.checked).map(c => pairs[+c.dataset.pair]);
         chosen.forEach(x => mergePair(x.out, x.inc));
         const ones = $$('[data-single]', sh).filter(c => c.checked).map(c => singles[+c.dataset.single]);
@@ -2284,12 +2395,13 @@
         ones.forEach(x => { if (S.txns.includes(x.t) && dupOfTransfer(x.t)) S.txns = S.txns.filter(t => t !== x.t); });
         chosen.push(...ones);
         save(); closeSheet(); render();
-        toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = JSON.parse(before); save(); render(); });
+        toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = before; save(); render(); });
       };
     });
   }
 
   /* ---------- تشغيل ---------- */
+  if (compactState(false)) markDirty();
   applyTheme();
   go('home');
   if ('serviceWorker' in navigator && !isNative && location.protocol === 'https:') {
@@ -2299,7 +2411,9 @@
     const App = plugin('App');
     if (App && App.addListener) {
       App.addListener('backButton', () => { if ($('#scrim')) closeSheet(); else if (sel) { sel = null; renderTx(); } else if (view !== 'home') go('home'); else App.exitApp(); });
-      App.addListener('resume', () => { smsSync(); pushWidget(); });
+      let lastResumeSync = 0;
+      App.addListener('resume', () => { if (Date.now() - lastResumeSync > 20000) { lastResumeSync = Date.now(); smsSync(); } pushWidget(); });
+      App.addListener('pause', () => flushSave());
       App.addListener('appUrlOpen', e => handleWidgetUrl(e && e.url));
       const LN = notifPlugin();
       if (LN && LN.addListener) LN.addListener('localNotificationActionPerformed', e => { const u = e && e.notification && e.notification.extra && e.notification.extra.url; if (u) handleWidgetUrl(u); });

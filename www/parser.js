@@ -160,17 +160,36 @@
     return { hits: uniq, masked: masked.trim() };
   }
 
+  // الأنماط بتتبني مره واحده لكل تصنيف، وتتعاد بس لو كلماته أو اسمه اتغيروا
+  const catMatchers = new WeakMap();
+  function matchersOf(c) {
+    const kws = c.keywords || [];
+    const sig = c.name + '|' + kws.length + '|' + kws.join('|');
+    const m = catMatchers.get(c);
+    if (m && m.sig === sig) return m.list;
+    const seen = new Set(), list = [];
+    kws.concat([c.name]).forEach(raw => {
+      const k = normalize(raw);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      // يسمح بـ "ال" و"ب" و"و" و"لل" قبل الكلمه
+      list.push({ len: k.length, re: new RegExp('(^|\\s)(و|ب|ل|لل|ف)?(ال)?' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(ات|ين|ه|ي)?(?=\\s|$)') });
+    });
+    list.sort((a, b) => b.len - a.len);
+    catMatchers.set(c, { sig, list });
+    return list;
+  }
+
   function findCategory(seg, categories, kind) {
     let best = null;
     const padded = ' ' + seg + ' ';
-    categories.filter(c => c.kind === kind).forEach(c => {
-      (c.keywords || []).concat([c.name]).forEach(raw => {
-        const k = normalize(raw);
-        if (!k) return;
-        // يسمح بـ "ال" و"ب" و"و" و"لل" قبل الكلمه
-        const re = new RegExp('(^|\\s)(و|ب|ل|لل|ف)?(ال)?' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(ات|ين|ه|ي)?(?=\\s|$)');
-        if (re.test(padded) && (!best || k.length > best.len)) best = { cat: c, len: k.length };
-      });
+    categories.forEach(c => {
+      if (c.kind !== kind) return;
+      // الأطول الأول: أول تطابق في التصنيف ده هو أحسن حاجه عنده
+      for (const x of matchersOf(c)) {
+        if (best && x.len <= best.len) break;
+        if (x.re.test(padded)) { best = { cat: c, len: x.len }; break; }
+      }
     });
     return best ? best.cat : null;
   }
@@ -220,6 +239,9 @@
    * parse("دفعت 120 اكل من الكاش و 50 مواصلات", {accounts, categories, defaultAccountId, today})
    * => [{type, amount, categoryId, accountId, toAccountId, date, note, text}]
    */
+  const wordCache = new Map();
+  const wordRe = k => { let r = wordCache.get(k); if (!r) { r = new RegExp('(^|\\s)' + k + '(\\s|$)'); wordCache.set(k, r); } return r; };
+
   function parse(text, ctx) {
     ctx = ctx || {};
     const accounts = ctx.accounts || [];
@@ -230,13 +252,13 @@
     const t = wordsToNumbers(raw).replace(CURRENCY, ' $1 ').replace(/\s+/g, ' ').trim();
     const date = detectDate(t, today);
     const globalAcc = findAccounts(t, accounts).hits;
-    const globalIncome = INCOME.some(k => new RegExp('(^|\\s)' + k + '(\\s|$)').test(t));
+    const globalIncome = INCOME.some(k => wordRe(k).test(t));
 
     return splitSegments(t).map(seg => {
       const nums = (seg.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(n => n > 0);
       const amount = nums.length ? nums[0] : null;
       const { hits, masked } = findAccounts(seg, accounts);
-      const has = list => list.some(k => new RegExp('(^|\\s)' + k + '(\\s|$)').test(seg));
+      const has = list => list.some(k => wordRe(k).test(seg));
       let type = has(INCOME) || (globalIncome && !has(['دفعت', 'صرفت', 'اشتريت'].map(normalize))) ? 'income' : 'expense';
       let accountId = null, toAccountId = null;
       const accs = hits.length ? hits : globalAcc;

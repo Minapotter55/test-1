@@ -45,22 +45,30 @@ public class SmsReaderPlugin extends Plugin {
         long since = (long) call.getData().optDouble("since", 0);
         int limit = (int) call.getData().optDouble("limit", 1000);
         JSArray list = new JSArray();
+        int scanned = 0;
+        long lastDate = since;
         Cursor c = null;
         try {
-            c = getContext().getContentResolver().query(
-                Uri.parse("content://sms/inbox"),
-                new String[] { "_id", "address", "body", "date" },
-                "date > " + since,
-                null,
-                "date DESC"
-            );
-            while (c != null && c.moveToNext() && list.length() < limit) {
-                if (c.getLong(3) <= since) continue;
+            // الأقدم الأول وعلى دفعات، عشان لو فيه رسايل كتير متتعداش القديمه.
+            // LIMIT جوه الاستعلام نفسه، ولو الموبايل مش بيقبله نرجع للطريقه العاديه.
+            try {
+                c = query(since, "date ASC LIMIT " + limit);
+            } catch (Exception e) {
+                c = query(since, "date ASC");
+            }
+            while (c != null && c.moveToNext() && scanned < limit) {
+                long date = c.getLong(3);
+                if (date <= since) continue;
+                scanned++;
+                lastDate = Math.max(lastDate, date);
+                String address = c.getString(1);
+                // رسايل الناس العاديه (أرقام موبايل) مش بتطلع من الموبايل أصلاً
+                if (address == null || PHONE.matcher(address.trim()).matches()) continue;
                 JSObject o = new JSObject();
                 o.put("id", c.getString(0));
-                o.put("address", c.getString(1));
+                o.put("address", address);
                 o.put("body", c.getString(2));
-                o.put("date", c.getLong(3));
+                o.put("date", date);
                 list.put(o);
             }
         } catch (Exception e) {
@@ -71,7 +79,21 @@ public class SmsReaderPlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("messages", list);
+        ret.put("scanned", scanned);
+        ret.put("lastDate", lastDate);
         call.resolve(ret);
+    }
+
+    private static final java.util.regex.Pattern PHONE = java.util.regex.Pattern.compile("^\\+?\\d[\\d\\s-]{6,}$");
+
+    private Cursor query(long since, String sortOrder) {
+        return getContext().getContentResolver().query(
+            Uri.parse("content://sms/inbox"),
+            new String[] { "_id", "address", "body", "date" },
+            "date > " + since,
+            null,
+            sortOrder
+        );
     }
 
     @PluginMethod
