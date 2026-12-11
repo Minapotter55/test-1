@@ -74,7 +74,7 @@
       /\b(?:at|@|merchant:?)\s+([A-Za-z0-9][A-Za-z0-9 &'._\-]{1,40}?)(?=\s+on\b|\s+in\b|\s+dated|\s+at\b|[,;]|\.\s|\.$|\s+\d{1,2}[\/-]|$)/i,
       /(?:^|[\s،,.])(?:لرقم|للرقم|to number|to mobile)\s*(\+?\d[\d\s]{7,14}\d)/i,
       /(?:^|[\s،,.])(?:من رقم|from number|from mobile|from)\s*(\+?\d[\d\s]{7,14}\d)/i,
-      /(?:^|[\s،,.])(?:لدى|لدي|لدىّ|عند|من عند|في متجر|بمتجر|التاجر)\s+([^\s،,.]+(?:\s+[^\s،,.\d]+){0,6}?)(?=\s+(?:بتاريخ|يوم|في|الساعه|الساعة|رصيد|برقم)|[،,.]|$)/,
+      /(?:^|[\s،,.])(?:لدى|لدي|لدىّ|عند|من عند|في متجر|بمتجر|التاجر)\s+([^\s،,.]+(?:\s+(?:[^\s،,.\d]+|[*#]?[A-Za-z][A-Za-z0-9*#]*)){0,6}?)(?=\s+(?:بتاريخ|يوم|في|الساعه|الساعة|رصيد|برقم)|[،,.]|$)/,
       /\b(?:to|for)\s+([A-Za-z][A-Za-z0-9 &'._\-]{1,40}?)(?=\s+on\b|\s+via\b|\s+ref|\s+from\b|\s+was\b|\s+is\b|\s+has\b|\s+successful|[,;]|\.\s|\.$|$)/i,
       /(?:^|[\s،,.])(?:الى|إلى|الي|إلي|لصالح|للمستفيد)\s+([^\s،,.]+(?:\s+[^\s،,.\d]+){0,3}?)(?=\s+(?:بنجاح|بتاريخ|يوم|رقم|برقم|عن طريق|من)|[،,.]|$)/,
       /\b(?:from)\s+([A-Za-z][A-Za-z0-9 &'._\-]{1,40}?)(?=\s+on\b|\s+via\b|\s+ref|\s+was\b|\s+has\b|[,;]|\.\s|\.$|$)/i,
@@ -189,7 +189,7 @@
     return !!parse({ body: text }) && /(تم|your|you have|عزيزي|عميلنا|dear|حساب|account|card|بطاق|رصيد|balance|ref|مرجع)/.test(t);
   }
 
-  const api = { parse, providerFor, isPhoneSender, looksLikeSms, keyOf, cardsIn, PROVIDERS };
+  const api = { parse, providerFor, isPhoneSender, looksLikeSms, keyOf, cardsIn, spaced, PROVIDERS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.MasroofySms = api;
 })(typeof window !== 'undefined' ? window : globalThis);

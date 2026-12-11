@@ -31,5 +31,7 @@ check('فاتورة الكهربا 430 وفاتورة النت 250', [{ amount: 
 check('شيبسي وبيبسي 25', [{ amount: 25, categoryId: 'snacks' }]);
 check('دفعت 40 شوكولاته', [{ amount: 40, categoryId: 'snacks' }]);
 check('غدا 120 و سناكس 30', [{ amount: 120, categoryId: 'food' }, { amount: 30, categoryId: 'snacks' }]);
+check('دفعت 500 اعلان فيسبوك', [{ amount: 500, categoryId: 'ads' }]);
+check('قبضت 3000 من العميل للاعلانات', [{ type: 'income', amount: 3000, categoryId: 'client_in' }]);
 console.log(fail ? `\n${fail} failed` : '\nall passed');
 process.exit(fail ? 1 : 0);

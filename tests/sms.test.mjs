@@ -37,6 +37,7 @@ check('AlAhly', 'تم خصم 300 EGP من بطاقة الدفع المقدم ر�
 check('AlAhly', 'تم خصم 85 EGP من بطاقة الدفع المقدم رقم4678 عندTALABAT      A يوم16/11/26', { kind: 'expense', merchant: 'TALABAT' });
 check('InstaPay', 'تم تحويل 500 جنيه من حسابك رقم ***4678 الى حساب ****9911 بنجاح عن طريق انستاباي', { kind: 'expense', card: '4678' });
 check('InstaPay', 'Transfer of EGP 200 to ****5566 was successful via InstaPay', { kind: 'expense', card: null });
+check('NBE', 'تم خصم 450 EGP من بطاقة الدفع المقدم رقم4678 عندFACEBK *ADS2X9 يوم11/12/26', { kind: 'expense', merchant: 'FACEBK *ADS2X9', card: '4678' });
 // لازم تتجاهل
 check('CIB', 'Your OTP for transaction of EGP 500 at NOON is 482913. Do not share it.', null);
 check('Vodafone', 'استمتع بخصم 50% على باقات الانترنت! اتصل ب 888', null);

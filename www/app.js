@@ -39,7 +39,7 @@
       budget: { monthly: 0 },
       settings: { theme: 'system', defaultAccount: 'cash', currency: 'ج.م', voiceLang: 'ar-EG', autoSave: true, sms: clone(SMS_DEFAULTS), notify: clone(NOTIFY_DEFAULTS) },
       smsSeen: [], smsRules: [], smsPending: [],
-      debts: [], gameyas: [], goals: [], catBudgets: {}, limits: []
+      debts: [], gameyas: [], goals: [], catBudgets: {}, limits: [], clients: []
     };
   }
   function load() {
@@ -65,7 +65,7 @@
     d.smsSeen = d.smsSeen || [];
     d.smsRules = d.smsRules || [];
     d.smsPending = d.smsPending || [];
-    d.debts = d.debts || []; d.gameyas = d.gameyas || []; d.goals = d.goals || []; d.catBudgets = d.catBudgets || {}; d.limits = d.limits || [];
+    d.debts = d.debts || []; d.gameyas = d.gameyas || []; d.goals = d.goals || []; d.catBudgets = d.catBudgets || {}; d.limits = d.limits || []; d.clients = d.clients || [];
     // أول مره السناكس يتضاف: كلماته تتشال من «أكل وشرب» عشان تروح للسناكس
     if (!d.snacksMigrated) {
       const sn = d.categories.find(c => c.id === 'snacks'), food = d.categories.find(c => c.id === 'food');
@@ -123,7 +123,7 @@
     widgetTimer = setTimeout(() => {
       const W = plugin('Widget'); if (!W) return;
       const day = iso(new Date()), mon = day.slice(0, 7);
-      const exp = S.txns.filter(t => t.type === 'expense');
+      const exp = S.txns.filter(myExp);
       const sum = list => list.reduce((x, t) => x + t.amount, 0);
       const monthSum = sum(exp.filter(t => t.date.slice(0, 7) === mon));
       let line2 = `الشهر ${fmt(monthSum)}`;
@@ -159,6 +159,9 @@
   const monthKey = (y, m) => y + '-' + String(m + 1).padStart(2, '0');
   const inMonth = t => t.date.slice(0, 7) === monthKey(cur.y, cur.m);
 
+  const CLIENT_CATS = ['ads', 'client_in'];
+  const myExp = t => t.type === 'expense' && !t.clientId;
+  const myInc = t => t.type === 'income' && !t.clientId;
   function balanceMap() {
     return cached('balances', () => {
       const m = new Map(S.accounts.map(a => [a.id, +a.initial || 0]));
@@ -229,8 +232,8 @@
     const list = S.txns.filter(inMonth);
     let spent = 0, income = 0; const byCat = {};
     list.forEach(t => {
-      if (t.type === 'expense') { spent += t.amount; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount; }
-      if (t.type === 'income') income += t.amount;
+      if (myExp(t)) { spent += t.amount; byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount; }
+      if (myInc(t)) income += t.amount;
     });
     return { list, spent, income, byCat };
   }
@@ -245,7 +248,7 @@
 
     let html = `
       <div class="hero">
-        <div class="label">إجمالي فلوسك في كل الحسابات</div>
+        <div class="label">إجمالي فلوسك في كل الحسابات${clientsHeld() > 0 ? ` <span class="held">· منهم ${fmt(clientsHeld())} فلوس عملاء</span>` : ''}</div>
         <div class="big">${money(total)}<small>${cur$}</small></div>
         <div class="hero-row">
           <div><div class="k">صرفت الشهر ده</div><div class="v num">${fmt(spent)}</div></div>
@@ -346,7 +349,7 @@
   function dailyBars() {
     const days = new Date(cur.y, cur.m + 1, 0).getDate();
     const vals = Array(days).fill(0);
-    S.txns.filter(t => inMonth(t) && t.type === 'expense').forEach(t => { vals[+t.date.slice(8, 10) - 1] += t.amount; });
+    S.txns.filter(t => inMonth(t) && myExp(t)).forEach(t => { vals[+t.date.slice(8, 10) - 1] += t.amount; });
     const max = Math.max(...vals, 1);
     const nice = niceMax(max);
     const W = 320, H = 130, padL = 34, padB = 18, padT = 8;
@@ -441,7 +444,7 @@
       ${txFilter.cat ? `<div class="hint">إجمالي «${esc((catById(txFilter.cat) || {}).name || '')}» في ${MONTHS[cur.m]}: <b class="num">${fmt(catTotal)}</b> ${esc(S.settings.currency)} · ${list.length} ${list.length === 1 ? 'عملية' : 'عمليات'}</div>` : ''}
       <div class="card" style="padding-block:4px 8px">
         ${list.length ? Object.keys(groups).map(d => {
-          const dayOut = groups[d].filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+          const dayOut = groups[d].filter(myExp).reduce((s, t) => s + t.amount, 0);
           return `<div class="day-head"><span>${dayLabel(d)}</span><span>${dayOut ? '−' + money(dayOut) : ''}</span></div><div class="list">${groups[d].map(t => txRow(t, sel)).join('')}</div>`;
         }).join('') : `<div class="empty">مفيش عمليات في ${MONTHS[cur.m]} ${txFilter.q || txFilter.acc || txFilter.type !== 'all' ? 'بالفلتر ده' : ''}.</div>`}
       </div>`;
@@ -497,7 +500,7 @@
         <div class="card-head"><h2>حساباتك</h2><span class="sub">الإجمالي ${money(total)} ${esc(S.settings.currency)}</span></div>
         <div class="list">${S.accounts.map(a => `
           <button class="tx" data-edit-acc="${esc(a.id)}"><span class="tx-ic" style="background:color-mix(in srgb, ${ACC_COLORS[a.type] || ACC_COLORS.other} 16%, var(--surface));color:${ACC_COLORS[a.type] || ACC_COLORS.other}">${accIcon(a.type)}</span>
-          <span class="tx-main"><div class="tx-t">${esc(a.name)}</div><div class="tx-s">${(sp => sp ? `صرفت منه ${fmt(sp)} في ${MONTHS[cur.m]}` : `مصرفتش منه حاجة في ${MONTHS[cur.m]}`)(S.txns.filter(t => inMonth(t) && t.type === 'expense' && t.accountId === a.id).reduce((x, t) => x + t.amount, 0))}${a.id === S.settings.defaultAccount ? ' · الافتراضي' : ''}</div></span>
+          <span class="tx-main"><div class="tx-t">${esc(a.name)}</div><div class="tx-s">${(sp => sp ? `صرفت منه ${fmt(sp)} في ${MONTHS[cur.m]}` : `مصرفتش منه حاجة في ${MONTHS[cur.m]}`)(S.txns.filter(t => inMonth(t) && myExp(t) && t.accountId === a.id).reduce((x, t) => x + t.amount, 0))}${a.id === S.settings.defaultAccount ? ' · الافتراضي' : ''}</div></span>
           <span class="tx-a num">${fmt(bals.get(a.id) || 0)}</span></button>`).join('')}</div>
       </div>
       <div class="actions"><button class="btn" id="cashCount">عدّ الكاش اللي معاك</button><button class="btn" id="fixTr">صلّح التحويلات بين حساباتك</button></div>
@@ -517,9 +520,9 @@
     const mine = t => t.accountId === a.id || t.toAccountId === a.id;
     const all = S.txns.filter(mine).sort(sortTx);
     const month = all.filter(t => t.date.slice(0, 7) === key);
-    const spent = month.filter(t => t.type === 'expense' && t.accountId === a.id);
+    const spent = month.filter(t => myExp(t) && t.accountId === a.id);
     const spentSum = spent.reduce((x, t) => x + t.amount, 0);
-    const inSum = month.filter(t => t.type === 'income' && t.accountId === a.id).reduce((x, t) => x + t.amount, 0);
+    const inSum = month.filter(t => myInc(t) && t.accountId === a.id).reduce((x, t) => x + t.amount, 0);
     const outTr = month.filter(t => t.type === 'transfer' && t.accountId === a.id).reduce((x, t) => x + t.amount, 0);
     const inTr = month.filter(t => t.type === 'transfer' && t.toAccountId === a.id).reduce((x, t) => x + t.amount, 0);
     const byCat = {};
@@ -645,7 +648,8 @@
             <div class="field"><label for="fAcc">من</label><select class="input" id="fAcc">${accOptions(d.accountId)}</select></div>
             <div class="field"><label for="fTo">إلى</label><select class="input" id="fTo">${accOptions(d.toAccountId)}</select></div></div>`
           : `<div class="field"><span class="lbl">التصنيف</span><div class="cat-grid">${cats.map(c => `<button class="cat-btn" data-cat="${esc(c.id)}" aria-pressed="${d.categoryId === c.id}"><span>${esc(c.icon)}</span><span>${esc(c.name)}</span></button>`).join('')}</div></div>
-            <div class="field"><label for="fAcc">${d.type === 'income' ? 'دخل على' : 'دفعت من'}</label><select class="input" id="fAcc">${accOptions(d.accountId)}</select></div>`}
+            <div class="field"><label for="fAcc">${d.type === 'income' ? 'دخل على' : 'دفعت من'}</label><select class="input" id="fAcc">${accOptions(d.accountId)}</select></div>
+            ${CLIENT_CATS.includes(d.categoryId) || d.clientId ? clientField(d) : ''}`}
         <div class="row2">
           <div class="field"><label for="fDate">التاريخ</label><input class="input" type="date" id="fDate" value="${esc(d.date)}"></div>
           <div class="field"><label for="fNote">ملاحظة</label><input class="input" id="fNote" value="${esc(d.note)}" placeholder="مثلاً: غدا مع الشغل"></div>
@@ -654,16 +658,22 @@
         ${!isNew && d.type !== 'transfer' && S.accounts.length > 1 ? `<div class="actions"><button class="btn small" id="fOwn">⇄ ده تحويل بين حساباتي</button></div>` : ''}
         ${!isNew && ((d.type === 'expense' && d.categoryId === 'transfer_out') || (d.type === 'income' && d.categoryId === 'transfer_in')) && !S.debts.some(x => x.txnId === d.id || (x.payments || []).some(p => p.txnId === d.id)) ? `<div class="actions"><button class="btn small" id="fDebt">${d.type === 'expense' ? 'دي سلفة اديتها؟' : 'دي سلفة خدتها؟'}</button></div>` : ''}
         <div class="actions">${isNew ? '' : '<button class="btn danger" id="fDel">حذف</button>'}<button class="btn primary" id="fSave">${isNew ? 'حفظ' : 'حفظ التعديل'}</button></div>`;
-      const sync = () => { d.amount = $('#fAmount', sh).value; d.accountId = $('#fAcc', sh).value; d.date = $('#fDate', sh).value || today(); d.note = $('#fNote', sh).value; if ($('#fTo', sh)) d.toAccountId = $('#fTo', sh).value; };
+      const cl = $('#fClient', sh);
+      if (cl) cl.onchange = () => { $('#fClientNew', sh).hidden = cl.value !== '__new'; if (cl.value === '__new') $('#fClientNew', sh).focus(); };
+      const sync = () => { if ($('#fClient', sh)) { d.clientId = $('#fClient', sh).value; d.newClient = ($('#fClientNew', sh).value || '').trim(); } d.amount = $('#fAmount', sh).value; d.accountId = $('#fAcc', sh).value; d.date = $('#fDate', sh).value || today(); d.note = $('#fNote', sh).value; if ($('#fTo', sh)) d.toAccountId = $('#fTo', sh).value; };
       $$('[data-type]', sh).forEach(b => b.onclick = () => { sync(); d.type = b.dataset.type; if (d.type === 'transfer' && (!d.toAccountId || d.toAccountId === d.accountId)) d.toAccountId = (S.accounts.find(a => a.id !== d.accountId) || {}).id; draw(sh); });
-      $$('[data-cat]', sh).forEach(b => b.onclick = () => { d.categoryId = b.dataset.cat; $$('[data-cat]', sh).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+      $$('[data-cat]', sh).forEach(b => b.onclick = () => { const was = CLIENT_CATS.includes(d.categoryId); d.categoryId = b.dataset.cat; if (was !== CLIENT_CATS.includes(d.categoryId)) { sync(); draw(sh); return; } $$('[data-cat]', sh).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
       $('#fSave', sh).onclick = () => {
         sync();
         const amt = parseFloat(MasroofyParser.wordsToNumbers(MasroofyParser.normalize(String(d.amount))).replace(/[^\d.]/g, ''));
         if (!(amt > 0)) { $('#fAmount', sh).focus(); toast('اكتب المبلغ الأول'); return; }
         if (d.type === 'transfer' && d.accountId === d.toAccountId) { toast('اختار حسابين مختلفين'); return; }
+        if (d.clientId === '__new') { if (!d.newClient) { toast('اكتب اسم العميل'); return; } d.clientId = addClient(d.newClient).id; }
+        if (d.type === 'income' && d.categoryId === 'client_in' && !d.clientId) { toast('اختار العميل اللي بعت الفلوس'); return; }
         const rec = { id: d.id || uid(), type: d.type, amount: amt, categoryId: d.type === 'transfer' ? null : d.categoryId, accountId: d.accountId, toAccountId: d.type === 'transfer' ? d.toAccountId : null, date: d.date, note: d.note.trim(), createdAt: d.createdAt || new Date().toISOString(), source: d.source || 'manual', text: d.text };
         ['sms', 'merchant', 'time', 'smsFrom', 'smsCard'].forEach(k => { if (d[k] != null) rec[k] = d[k]; });
+        rec.clientId = d.type !== 'transfer' && d.clientId ? d.clientId : undefined;
+        rec.adsMine = d.type === 'expense' && d.categoryId === 'ads' && !rec.clientId ? true : undefined;
         if (!isNew) {
           const old = S.txns.find(t => t.id === rec.id);
           if (old && old.categoryId !== rec.categoryId && rec.categoryId) {
@@ -829,13 +839,14 @@
     const complete = drafts.filter(d => d.amount > 0);
     if (!complete.length) { openTxSheet(Object.assign({}, drafts[0], { amount: '', source: 'voice' })); toast('مسمعتش المبلغ، كمّله هنا'); return; }
     if (!S.settings.autoSave) { reviewDrafts(complete, text); return; }
-    const recs = complete.map(d => ({ id: uid(), type: d.type, amount: d.amount, categoryId: d.categoryId, accountId: d.accountId, toAccountId: d.toAccountId, date: d.date, note: d.note, createdAt: new Date().toISOString(), source: 'voice', text: d.text }));
+    complete.forEach(d => { if (CLIENT_CATS.includes(d.categoryId) || /(عميل|للعميل)/.test(N(d.text || ''))) { const c = clientIn(d.text || text); if (c) d.clientId = c.id; } });
+    const recs = complete.map(d => ({ id: uid(), clientId: d.clientId, adsMine: d.categoryId === 'ads' && !d.clientId && /(^|\s)(ليا|ليه انا|بتاعي|بتاعتي|لنفسي|لصفحتي)(\s|$)/.test(N(d.text || '')) ? true : undefined, type: d.type, amount: d.amount, categoryId: d.categoryId, accountId: d.accountId, toAccountId: d.toAccountId, date: d.date, note: d.note, createdAt: new Date().toISOString(), source: 'voice', text: d.text }));
     S.txns.push(...recs); save(); render();
     $('#smartInput').value = '';
     const r = recs[0]; const c = catById(r.categoryId); const a = accById(r.accountId);
     const msg = recs.length > 1 ? `اتسجلوا ${recs.length} عمليات · ${fmt(recs.reduce((s, x) => s + x.amount, 0))} ${esc(S.settings.currency)}`
       : r.type === 'transfer' ? `تحويل ${fmt(r.amount)} من ${esc(a.name)} لـ ${esc(accById(r.toAccountId).name)} ✓`
-      : `${esc(c ? c.icon + ' ' + c.name : '')} · <b class="num">${fmt(r.amount)}</b> · ${esc(a ? a.name : '')} ✓`;
+      : `${esc(c ? c.icon + ' ' + c.name : '')} · <b class="num">${fmt(r.amount)}</b> · ${esc(a ? a.name : '')}${CLIENT_CATS.includes(r.categoryId) ? ' · ' + (r.clientId ? 'فلوس ' + esc(clientName(r.clientId)) : 'فلوسي') : ''} ✓`;
     toast(msg + limitNotice(recs), 'تراجع', () => { S.txns = S.txns.filter(t => !recs.includes(t)); save(); render(); toast('اتلغت'); },
       recs.length > 1 ? 'راجع' : 'عدّل', () => recs.length > 1 ? reviewDrafts(recs, text, true) : openTxSheet(recs[0]));
     if (complete.length < drafts.length) setTimeout(() => toast('في جزء مفهمتش مبلغه، ضيفه يدوي'), 6200);
@@ -1055,7 +1066,7 @@
       if (/(مرتب|راتب|salary|payroll)/.test(N(body))) return 'salary';
     }
     // التصنيف من اسم المحل الأول، ولو مفيش محل من نص الرساله من غير جملة الرصيد
-    const text = p.merchant || N(body).replace(/(رصيد|balance|avl|available).*$/, '');
+    const text = p.merchant || N(MasroofySms.spaced(body)).replace(/(رصيد|balance|avl|available|المتاح).*$/, '');
     const learned = text && MasroofyParser.findCategory(text, S.categories, kind);
     if (learned && !(p.isTransfer && !p.merchant)) return learned.id;
     if (p.isTransfer) return kind === 'expense' ? 'transfer_out' : 'transfer_in';
@@ -1725,7 +1736,7 @@
     if (!nt.sent || nt.sent.month !== mon) nt.sent = { month: mon };
     let changed = false;
     if (nt.budget && S.budget.monthly > 0) {
-      const spent = S.txns.filter(t => t.type === 'expense' && t.date.slice(0, 7) === mon).reduce((x, t) => x + t.amount, 0);
+      const spent = S.txns.filter(t => myExp(t) && t.date.slice(0, 7) === mon).reduce((x, t) => x + t.amount, 0);
       const pct = spent / S.budget.monthly * 100;
       if (pct >= 100 && !nt.sent.b100) { nt.sent.b100 = nt.sent.b80 = true; changed = true; notifyNow('عديت ميزانية الشهر', `صرفت ${fmt(spent)} من ${fmt(S.budget.monthly)} ${S.settings.currency}`); }
       else if (pct >= 80 && !nt.sent.b80) { nt.sent.b80 = true; changed = true; notifyNow(`صرفت ${Math.round(pct)}% من ميزانية الشهر`, `فاضل ${fmt(S.budget.monthly - spent)} ${S.settings.currency}`); }
@@ -1871,7 +1882,7 @@
     return iso(d);
   }
   function limitMatches(l, t) {
-    if (t.type !== 'expense') return false;
+    if (!myExp(t)) return false;
     if (l.catId && t.categoryId === l.catId) return true;
     const words = (l.words || []).map(w => N(w)).filter(Boolean);
     if (!words.length) return false;
@@ -1968,7 +1979,7 @@
 
   function monthSpentByCat(ym) {
     const o = {};
-    S.txns.forEach(t => { if (t.type === 'expense' && ymOf(t.date) === ym) o[t.categoryId] = (o[t.categoryId] || 0) + t.amount; });
+    S.txns.forEach(t => { if (myExp(t) && ymOf(t.date) === ym) o[t.categoryId] = (o[t.categoryId] || 0) + t.amount; });
     return o;
   }
   function projection(ym, spent) {
@@ -2001,7 +2012,7 @@
     const cur$ = esc(S.settings.currency);
     const bar = (v, max, color) => `<span class="cb-track"><i style="width:${Math.min(100, max > 0 ? v / max * 100 : 0).toFixed(1)}%;background:${color}"></i></span>`;
 
-    el.innerHTML = limitsCard(false) + `
+    el.innerHTML = limitsCard(false) + clientsCard() + `
       <div class="card">
         <div class="card-head"><h2>ميزانية التصنيفات</h2><button class="link" id="pbEdit">${budgeted.length ? 'عدّل' : '+ حط ميزانيات'}</button></div>
         <div class="plan-sum"><div><div class="k">صرفت الشهر ده</div><div class="v num">${fmt(totalSpent)}</div></div>${proj ? `<div><div class="k">بالمعدل ده هتقفل الشهر على</div><div class="v num">${fmt(Math.round(proj))}</div></div>` : ''}</div>
@@ -2051,6 +2062,7 @@
       </div>`;
 
     bindLimits(el);
+    bindClients(el);
     $('#pbEdit', el).onclick = catBudgetSheet;
     $$('[data-pcat]', el).forEach(b => b.onclick = () => { cur = { y: new Date().getFullYear(), m: new Date().getMonth() }; txFilter = { type: 'expense', acc: '', cat: b.dataset.pcat, q: '' }; go('tx'); });
     $('#pdAdd', el).onclick = () => debtSheet(null);
@@ -2248,9 +2260,9 @@
     ym = ym || monthKey(cur.y, cur.m);
     const prev = ymAdd(ym, -1);
     const inM = (t, k) => ymOf(t.date) === k;
-    const exp = S.txns.filter(t => t.type === 'expense' && inM(t, ym));
-    const expPrev = S.txns.filter(t => t.type === 'expense' && inM(t, prev));
-    const inc = S.txns.filter(t => t.type === 'income' && inM(t, ym)).reduce((x, t) => x + t.amount, 0);
+    const exp = S.txns.filter(t => myExp(t) && inM(t, ym));
+    const expPrev = S.txns.filter(t => myExp(t) && inM(t, prev));
+    const inc = S.txns.filter(t => myInc(t) && inM(t, ym)).reduce((x, t) => x + t.amount, 0);
     const spent = exp.reduce((x, t) => x + t.amount, 0), spentPrev = expPrev.reduce((x, t) => x + t.amount, 0);
     const by = monthSpentByCat(ym), byPrev = monthSpentByCat(prev);
     const cats = Object.keys(Object.assign({}, by, byPrev)).map(id => ({ c: catById(id) || { name: 'محذوف', icon: '•', color: '#7A8BA8' }, v: by[id] || 0, p: byPrev[id] || 0 })).filter(x => x.v || x.p).sort((a, b) => b.v - a.v);
@@ -2396,6 +2408,101 @@
         chosen.push(...ones);
         save(); closeSheet(); render();
         toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = before; save(); render(); });
+      };
+    });
+  }
+
+  /* ---------- العملاء والإعلانات ---------- */
+  const clientName = id => (S.clients.find(c => c.id === id) || { name: 'عميل محذوف' }).name;
+  function addClient(name) { const c = { id: uid(), name: name.trim() }; S.clients.push(c); return c; }
+  function clientIn(text) {
+    const t = ' ' + N(text) + ' ';
+    return S.clients.slice().sort((a, b) => b.name.length - a.name.length).find(c => { const n = N(c.name); return n.length > 1 && (t.includes(' ' + n + ' ') || t.includes(' ل' + n + ' ') || t.includes(' لل' + n + ' ')); }) || null;
+  }
+  function clientStats(id) {
+    let got = 0, spent = 0, n = 0;
+    S.txns.forEach(t => { if (t.clientId !== id) return; if (t.type === 'income') got += t.amount; else if (t.type === 'expense') { spent += t.amount; n++; } });
+    return { got, spent, left: got - spent, n };
+  }
+  // فلوس العملاء اللي لسه معاك (استلمتها ومتصرفتش)
+  function clientsHeld() { return cached('clientsHeld', () => S.clients.reduce((x, c) => x + Math.max(0, clientStats(c.id).left), 0)); }
+  function clientField(d) {
+    return `<div class="field"><label for="fClient">${d.type === 'income' ? 'الفلوس دي من أنهي عميل؟' : 'فلوس مين؟'}</label>
+      <select class="input" id="fClient">${d.type === 'expense' ? `<option value="" ${!d.clientId ? 'selected' : ''}>فلوسي (الإعلان ليا)</option>` : (!d.clientId ? '<option value="" selected>اختار العميل</option>' : '')}
+        ${S.clients.map(c => `<option value="${esc(c.id)}" ${d.clientId === c.id ? 'selected' : ''}>فلوس العميل: ${esc(c.name)}</option>`).join('')}<option value="__new">+ عميل جديد…</option></select>
+      <input class="input" id="fClientNew" placeholder="اسم العميل" hidden>
+      ${d.type === 'expense' ? '<div class="hint">فلوس العميل مبتتحسبش من صرفك، بتتخصم من رصيد العميل.</div>' : '<div class="hint">مبتتحسبش دخل ليك، بتتحط في رصيد العميل للإعلانات.</div>'}</div>`;
+  }
+
+  function clientsCard() {
+    const ym = iso(new Date()).slice(0, 7);
+    const unassigned = S.txns.filter(t => t.type === 'expense' && t.categoryId === 'ads' && !t.clientId && !t.adsMine && ymOf(t.date) === ym);
+    const rows = S.clients.map(c => ({ c, st: clientStats(c.id) }));
+    return `<div class="card">
+      <div class="card-head"><h2>العملاء والإعلانات</h2><button class="link" id="clAdd">+ عميل</button></div>
+      ${rows.length ? `<div class="plan-sum"><div><div class="k">فلوس عملاء معاك</div><div class="v num">${fmt(clientsHeld())}</div></div><div><div class="k">إعلاناتك الشهر ده (فلوسك)</div><div class="v num">${fmt(S.txns.filter(t => myExp(t) && t.categoryId === 'ads' && ymOf(t.date) === ym).reduce((x, t) => x + t.amount, 0))}</div></div></div>
+        <div class="list">${rows.map(({ c, st }) => `<button class="tx" data-client="${esc(c.id)}"><span class="tx-ic">💼</span>
+          <span class="tx-main"><div class="tx-t">${esc(c.name)}</div><div class="tx-s">استلمت ${fmt(st.got)} · اتصرف ${fmt(st.spent)} على ${st.n} إعلان</div></span>
+          <span class="tx-a num" style="color:${st.left < 0 ? 'var(--bad)' : 'var(--good)'}">${st.left < 0 ? '−' : ''}${fmt(Math.abs(st.left))}</span></button>`).join('')}</div>`
+        : '<p class="hint">ضيف عملاءك، وكل ما تسجل إعلان اختار «فلوسي» أو «فلوس عميل». فلوس العملاء مش هتتحسب من صرفك، وهتعرف كل عميل فاضله كام.</p>'}
+      ${unassigned.length ? `<button class="card pend-card" id="clAssign" style="margin-top:8px"><span>📣 ${unassigned.length} ${unassigned.length === 1 ? 'إعلان' : 'إعلانات'} الشهر ده متحددش هي فلوس مين</span><span class="link">حدد</span></button>` : ''}
+    </div>`;
+  }
+  function bindClients(el) {
+    const add = $('#clAdd', el); if (add) add.onclick = () => clientSheet(null);
+    $$('[data-client]', el).forEach(b => b.onclick = () => clientSheet(S.clients.find(c => c.id === b.dataset.client)));
+    const as = $('#clAssign', el); if (as) as.onclick = assignAdsSheet;
+  }
+
+  function clientSheet(c) {
+    const isNew = !c;
+    if (isNew) {
+      openSheet(`<h3>عميل جديد</h3><div class="field"><label for="clName">اسم العميل</label><input class="input" id="clName" placeholder="مثلاً: عيادة د. أحمد"></div>
+        <div class="actions"><button class="btn" id="clNo">إلغاء</button><button class="btn primary" id="clOk">ضيف</button></div>`, sh => {
+        setTimeout(() => $('#clName', sh).focus(), 200);
+        $('#clNo', sh).onclick = closeSheet;
+        $('#clOk', sh).onclick = () => { const n = $('#clName', sh).value.trim(); if (!n) { toast('اكتب اسم العميل'); return; } const nc = addClient(n); save(); render(); clientSheet(nc); toast(`اتضاف ${esc(n)} ✓`); };
+      });
+      return;
+    }
+    const st = clientStats(c.id);
+    const list = S.txns.filter(t => t.clientId === c.id).sort(sortTx).slice(0, 20);
+    openSheet(`<h3>💼 ${esc(c.name)}</h3>
+      <div class="acc-stats">
+        <div><div class="k">استلمت منه</div><div class="v num">${fmt(st.got)}</div></div>
+        <div><div class="k">اتصرف على إعلاناته</div><div class="v num">${fmt(st.spent)}</div></div>
+      </div>
+      <div class="test-out ${st.left < 0 ? 'bad' : 'good'}" style="margin-top:8px">${st.left < 0 ? `صرفت على إعلاناته ${fmt(-st.left)} من جيبك زيادة عن اللي بعته` : `فاضله معاك ${fmt(st.left)}`}</div>
+      <div class="actions" style="margin-top:10px"><button class="btn primary" id="clGot">+ استلمت منه فلوس</button><button class="btn" id="clAd">+ إعلان ليه</button></div>
+      ${list.length ? `<div class="sec-title">آخر حركاته</div><div class="list">${list.map(t => txRow(t)).join('')}</div>` : ''}
+      <div class="sec-title">العميل</div>
+      <div class="rule-add"><input class="input" id="clRename" value="${esc(c.name)}"><button class="btn small" id="clSaveName">حفظ الاسم</button><button class="btn small danger" id="clDel">امسح</button></div>`, sh => {
+      $('#clGot', sh).onclick = () => openTxSheet({ type: 'income', categoryId: 'client_in', clientId: c.id, note: 'فلوس إعلانات من ' + c.name });
+      $('#clAd', sh).onclick = () => openTxSheet({ type: 'expense', categoryId: 'ads', clientId: c.id, note: 'إعلان ' + c.name });
+      $$('[data-tx]', sh).forEach(b => b.onclick = () => openTxSheet(S.txns.find(t => t.id === b.dataset.tx)));
+      $('#clSaveName', sh).onclick = () => { const n = $('#clRename', sh).value.trim(); if (!n) return; c.name = n; save(); render(); clientSheet(c); toast('اتحفظ ✓'); };
+      $('#clDel', sh).onclick = async () => {
+        const n = S.txns.filter(t => t.clientId === c.id).length;
+        if (!(await confirmSheet(`تمسح «${c.name}»؟`, n ? `عليه ${n} حركة. هتفضل موجودة بس هتتحسب عليك (فلوسك).` : 'مفيش حركات عليه.', 'امسح'))) return;
+        S.txns.forEach(t => { if (t.clientId === c.id) delete t.clientId; });
+        S.clients = S.clients.filter(x => x !== c); save(); render(); toast('اتمسح العميل');
+      };
+    });
+  }
+
+  // إعلانات جت من الرسايل (فيسبوك/ميتا...) ومتحددش هي فلوس مين
+  function assignAdsSheet() {
+    const ym = iso(new Date()).slice(0, 7);
+    const list = S.txns.filter(t => t.type === 'expense' && t.categoryId === 'ads' && !t.clientId && !t.adsMine && ymOf(t.date) === ym);
+    const opts = `<option value="">فلوسي</option>${S.clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}`;
+    openSheet(`<h3>الإعلانات دي فلوس مين؟</h3>
+      ${list.map(t => `<div class="card-row"><div class="card-info"><div class="t num">${fmt(t.amount)}</div><div class="d">${esc(dayLabel(t.date))}${t.note ? ' · ' + esc(t.note) : ''}</div></div><select class="input mini" data-assign="${esc(t.id)}">${opts}</select></div>`).join('')}
+      ${S.clients.length ? '' : '<p class="hint">مفيش عملاء لسه. ضيف عميل الأول من «+ عميل».</p>'}
+      <div class="actions"><button class="btn" id="asNo">بعدين</button><button class="btn primary" id="asOk">حفظ</button></div>`, sh => {
+      $('#asNo', sh).onclick = closeSheet;
+      $('#asOk', sh).onclick = () => {
+        $$('[data-assign]', sh).forEach(sel => { const t = S.txns.find(x => x.id === sel.dataset.assign); if (!t) return; if (sel.value) t.clientId = sel.value; else t.adsMine = true; });
+        save(); closeSheet(); render(); toast('اتحفظ ✓');
       };
     });
   }
