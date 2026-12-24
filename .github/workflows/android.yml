@@ -5,6 +5,7 @@ on:
     paths:
       - 'www/**'
       - 'resources/**'
+      - 'tests/**'
       - 'package.json'
       - 'package-lock.json'
       - 'capacitor.config.json'
@@ -38,6 +39,9 @@ jobs:
         run: |
           npm ci
           npm test
+
+      - name: App tests in Chrome
+        run: CHROMIUM_PATH=$(which google-chrome) npm run test:e2e
 
       - name: Create Android project
         run: |

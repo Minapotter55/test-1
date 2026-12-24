@@ -67,7 +67,7 @@
   function tokenValue(tok) {
     if (/^\d+(?:[.,]\d+)*$/.test(tok)) {
       // 1,500 أو 1.5
-      const t = /^\d{1,3}(,\d{3})+$/.test(tok) ? tok.replace(/,/g, '') : tok.replace(',', '.');
+      const t = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(tok) ? tok.replace(/,/g, '') : tok.replace(',', '.');
       return { kind: 'num', v: parseFloat(t) };
     }
     if (W[tok] !== undefined) return { kind: 'num', v: W[tok] };
