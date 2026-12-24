@@ -12,9 +12,16 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap">
 <style>
+/* الخطوط جوه التطبيق: بيفتح بنفس الشكل من غير نت */
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 400; font-display: swap; src: url("fonts/plex-arabic-400.woff2") format("woff2"); unicode-range: U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 400; font-display: swap; src: url("fonts/plex-latin-400.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-200B,U+200F,U+2012-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 500; font-display: swap; src: url("fonts/plex-arabic-500.woff2") format("woff2"); unicode-range: U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 500; font-display: swap; src: url("fonts/plex-latin-500.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-200B,U+200F,U+2012-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 600; font-display: swap; src: url("fonts/plex-arabic-600.woff2") format("woff2"); unicode-range: U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FEFC; }
+@font-face { font-family: "IBM Plex Sans Arabic"; font-weight: 600; font-display: swap; src: url("fonts/plex-latin-600.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-200B,U+200F,U+2012-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
+@font-face { font-family: "Readex Pro"; font-weight: 160 700; font-display: swap; src: url("fonts/readex-arabic.woff2") format("woff2"); unicode-range: U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200E,U+2010-2011,U+FB50-FDFF,U+FE70-FEFC; }
+@font-face { font-family: "Readex Pro"; font-weight: 160 700; font-display: swap; src: url("fonts/readex-latin.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-200B,U+200F,U+2012-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215; }
 /* Layout: one-column phone app; blue balance card on top, charts below, smart voice bar + tab bar pinned to the bottom */
 :root {
   --blue: #0866FF;
@@ -203,6 +210,9 @@ h2 { font-size: 16px; font-weight: 600; }
 .icon-btn.sm { width: 38px; height: 38px; font-size: 17px; font-weight: 700; }
 .icon-btn.ok { background: color-mix(in srgb, var(--good) 16%, var(--surface)); color: var(--good); }
 .icon-btn.no { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); }
+.dbl { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.dbl b { font-size: 18px; }
+.dbl .actions { margin-top: 6px; }
 .pend-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: start; border-color: var(--blue); font-size: 14.5px; }
 .acc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .acc-head h3 { margin-bottom: 4px; }

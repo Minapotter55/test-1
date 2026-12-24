@@ -37,18 +37,21 @@
       categories: clone(MasroofyDefaults.categories),
       txns: [],
       budget: { monthly: 0 },
-      settings: { theme: 'system', defaultAccount: 'cash', currency: 'ج.م', voiceLang: 'ar-EG', autoSave: true, sms: clone(SMS_DEFAULTS), notify: clone(NOTIFY_DEFAULTS) },
+      settings: { theme: 'system', defaultAccount: 'cash', currency: 'ج.م', voiceLang: 'ar-EG', autoSave: true, sms: clone(SMS_DEFAULTS), notify: clone(NOTIFY_DEFAULTS), backup: {} },
       smsSeen: [], smsRules: [], smsPending: [],
       debts: [], gameyas: [], goals: [], catBudgets: {}, limits: [], clients: []
     };
+  }
+  // بيانات محفوظه (أو نسخه احتياطيه قديمه) + أي حاجه جديده ناقصاها
+  function hydrate(d) {
+    const f = fresh();
+    return migrate(Object.assign(f, d, { settings: Object.assign(f.settings, d.settings || {}), budget: Object.assign(f.budget, d.budget || {}) }));
   }
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const d = JSON.parse(raw);
-        const f = fresh();
-        return migrate(Object.assign(f, d, { settings: Object.assign(f.settings, d.settings || {}), budget: Object.assign(f.budget, d.budget || {}) }));
+        return hydrate(JSON.parse(raw));
       }
     } catch (e) { /* storage غير متاح */ }
     return fresh();
@@ -63,6 +66,7 @@
     });
     d.settings.sms = Object.assign(clone(SMS_DEFAULTS), d.settings.sms || {});
     d.smsSeen = d.smsSeen || [];
+    if (!d.smsSeenAt) d.smsSeenAt = Date.now();
     d.smsRules = d.smsRules || [];
     d.smsPending = d.smsPending || [];
     d.debts = d.debts || []; d.gameyas = d.gameyas || []; d.goals = d.goals || []; d.catBudgets = d.catBudgets || {}; d.limits = d.limits || []; d.clients = d.clients || [];
@@ -76,6 +80,7 @@
     d.settings.sms.senderNames = d.settings.sms.senderNames || {};
     d.settings.sms.hiddenSenders = d.settings.sms.hiddenSenders || [];
     d.settings.notify = Object.assign(clone(NOTIFY_DEFAULTS), d.settings.notify || {});
+    d.settings.backup = d.settings.backup || {};
     // الكروت اللي كانت متسجله قبل كده نعتبرها انت اللي كاتبها
     d.accounts.forEach(a => { if (!a.manualCards) a.manualCards = (a.cards || []).slice(); });
     return d;
@@ -207,7 +212,7 @@
   /* ---------- التنقل ---------- */
   let view = 'home';
   function go(v) {
-    view = v; sel = null;
+    view = v; sel = null; txShown = 0;
     $$('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
     ['home', 'tx', 'acc', 'plan', 'set'].forEach(k => { $('#v-' + k).hidden = k !== v; });
     $('#monthNav').style.visibility = (v === 'home' || v === 'tx') ? 'visible' : 'hidden';
@@ -215,8 +220,8 @@
     window.scrollTo({ top: 0 });
   }
   $$('.tab').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
-  $('#mPrev').addEventListener('click', () => { sel = null; cur.m--; if (cur.m < 0) { cur.m = 11; cur.y--; } render(); });
-  $('#mNext').addEventListener('click', () => { sel = null; cur.m++; if (cur.m > 11) { cur.m = 0; cur.y++; } render(); });
+  $('#mPrev').addEventListener('click', () => { sel = null; txShown = 0; cur.m--; if (cur.m < 0) { cur.m = 11; cur.y--; } render(); });
+  $('#mNext').addEventListener('click', () => { sel = null; txShown = 0; cur.m++; if (cur.m > 11) { cur.m = 0; cur.y++; } render(); });
 
   function render() {
     $('#monthLabel').textContent = `${MONTHS[cur.m]} ${cur.y}`;
@@ -279,6 +284,9 @@
     const ownPairs = findOwnPairs(2 * 86400e3);
     const ownN = ownPairs.length + ownCardSingles().length;
     if (ownN) html += `<button class="card pend-card" id="fixPairs"><span>⇄ لقيت <b class="num">${ownN}</b> ${ownN === 1 ? 'تحويل' : 'تحويلات'} بين حساباتك متسجلين مصروف أو دخل</span><span class="link">صلّح</span></button>`;
+    const dbl = findDoubles().length;
+    if (dbl) html += `<button class="card pend-card" id="dblOpen"><span>🔁 <b class="num">${dbl}</b> ${dbl === 1 ? 'عملية ممكن تكون متسجلة' : 'عمليات ممكن تكون متسجلة'} مرتين</span><span class="link">راجع</span></button>`;
+    html += backupNudge();
     html += limitsCard(true);
 
     if (S.smsPending.length) {
@@ -317,6 +325,9 @@
   function bindHome(el) {
     bindLimits(el);
     const fp = $('#fixPairs', el); if (fp) fp.addEventListener('click', fixTransfersSheet);
+    const db = $('#dblOpen', el); if (db) db.addEventListener('click', doublesSheet);
+    const bo = $('#bkOn', el); if (bo) bo.addEventListener('click', () => toggleAutoBackup(true));
+    const bl = $('#bkLater', el); if (bl) bl.addEventListener('click', () => { S.settings.backup.asked = Date.now(); save(); render(); });
     const sfb = $('#sfBackup', el); if (sfb) sfb.addEventListener('click', exportJson);
     const sfc = $('#sfCompact', el); if (sfc) sfc.addEventListener('click', () => { compactState(true); dirty = true; toast(flushSave() ? 'اتحفظ ✓ صغّرنا البيانات' : 'لسه مليانة، اعمل نسخة احتياطية وامسح رسايل قديمة من الإعدادات'); render(); });
     $$('[data-example]', el).forEach(b => b.addEventListener('click', () => { $('#smartInput').value = b.dataset.example; handleText(b.dataset.example); }));
@@ -406,78 +417,123 @@
   let longFired = false, ignoreClickUntil = 0;
   // الضغطه الطويله بتخلص بـ click لازم نتجاهله، بس الضغطات اللي بعده تشتغل عادي
   document.addEventListener('pointerup', () => { if (longFired) { longFired = false; ignoreClickUntil = Date.now() + 350; } }, true);
+  const TX_PAGE = 150; // القايمه بتترسم على دفعات وانت نازل
+  let txList = [], txShown = 0, txMore = null, txSearchTimer;
+  const searchText = new WeakMap(); // نص البحث لكل عمليه بيتجهز مره واحده
+  function txHay(t) {
+    const c = catById(t.categoryId), a = accById(t.accountId), to = accById(t.toAccountId);
+    const raw = [t.note, t.merchant, c && c.name, a && a.name, to && to.name, t.clientId && clientName(t.clientId), t.amount].filter(Boolean).join(' ');
+    const m = searchText.get(t);
+    if (m && m.raw === raw) return m.v;
+    const v = MasroofyParser.normalize(raw); searchText.set(t, { raw, v }); return v;
+  }
+  function txMatches() {
+    const q = MasroofyParser.normalize(txFilter.q), key = monthKey(cur.y, cur.m);
+    return S.txns.filter(t => t.date.slice(0, 7) === key
+      && (txFilter.type === 'all' || t.type === txFilter.type)
+      && (!txFilter.acc || t.accountId === txFilter.acc || t.toAccountId === txFilter.acc)
+      && (!txFilter.cat || t.categoryId === txFilter.cat)
+      && (!q || txHay(t).includes(q))).sort(sortTx);
+  }
+  function selbarHtml() {
+    const total = txList.reduce((s, t) => s + (sel.has(t.id) ? t.amount : 0), 0);
+    return `<button class="btn small" id="selCancel">إلغاء</button>
+      <div class="selinfo"><b class="num">${sel.size}</b> متحدد${sel.size ? ` · <span class="num">${fmt(total)}</span>` : ''}</div>
+      <button class="btn small" id="selAll" ${txList.length ? '' : 'disabled'}>${txList.length && sel.size === txList.length ? 'شيل الكل' : 'تحديد الكل'}</button>
+      <button class="btn small danger" id="selDel" ${sel.size ? '' : 'disabled'}>حذف</button>`;
+  }
   function renderTx() {
     const el = $('#v-tx');
-    const q = MasroofyParser.normalize(txFilter.q);
-    const list = S.txns.filter(inMonth).filter(t => {
-      if (txFilter.type !== 'all' && t.type !== txFilter.type) return false;
-      if (txFilter.acc && t.accountId !== txFilter.acc && t.toAccountId !== txFilter.acc) return false;
-      if (txFilter.cat && t.categoryId !== txFilter.cat) return false;
-      if (q) { const c = catById(t.categoryId); const hay = MasroofyParser.normalize([t.note, c && c.name, t.amount].join(' ')); if (!hay.includes(q)) return false; }
-      return true;
-    }).sort(sortTx);
-    const groups = {};
-    list.forEach(t => { (groups[t.date] = groups[t.date] || []).push(t); });
+    txList = txMatches();
+    if (sel) { const ids = new Set(txList.map(t => t.id)); [...sel].forEach(id => { if (!ids.has(id)) sel.delete(id); }); }
     // شريط التصنيفات: كل تصنيفات التطبيق (حسب نوع الفلتر)، واللي فيها عمليات الشهر ده الأول ومعاها إجماليها
-    const catSum = {};
-    S.txns.filter(inMonth).forEach(t => { if (t.categoryId && (!txFilter.acc || t.accountId === txFilter.acc)) catSum[t.categoryId] = (catSum[t.categoryId] || 0) + t.amount; });
+    const catSum = {}, key = monthKey(cur.y, cur.m);
+    S.txns.forEach(t => { if (t.categoryId && t.date.slice(0, 7) === key && (!txFilter.acc || t.accountId === txFilter.acc)) catSum[t.categoryId] = (catSum[t.categoryId] || 0) + t.amount; });
     const catList = S.categories
       .filter(c => c.id === txFilter.cat || (txFilter.type === 'all' ? true : txFilter.type === c.kind))
       .map((c, i) => ({ c, v: catSum[c.id] || 0, i }))
       .sort((a, b) => (b.c.id === txFilter.cat) - (a.c.id === txFilter.cat) || (b.v > 0) - (a.v > 0) || b.v - a.v || a.i - b.i);
-    const catTotal = txFilter.cat ? list.reduce((s, t) => s + t.amount, 0) : 0;
     const typeChips = [['all', 'الكل'], ['expense', 'مصاريف'], ['income', 'دخل'], ['transfer', 'تحويلات']];
-    if (sel) [...sel].forEach(id => { if (!list.some(t => t.id === id)) sel.delete(id); });
-    const allOn = sel && list.length && list.every(t => sel.has(t.id));
-    const selTotal = sel ? list.filter(t => sel.has(t.id)).reduce((s, t) => s + t.amount, 0) : 0;
     el.innerHTML = `
-      ${sel ? `<div class="selbar">
-          <button class="btn small" id="selCancel">إلغاء</button>
-          <div class="selinfo"><b class="num">${sel.size}</b> متحدد${sel.size ? ` · <span class="num">${fmt(selTotal)}</span>` : ''}</div>
-          <button class="btn small" id="selAll" ${list.length ? '' : 'disabled'}>${allOn ? 'شيل الكل' : 'تحديد الكل'}</button>
-          <button class="btn small danger" id="selDel" ${sel.size ? '' : 'disabled'}>حذف</button>
-        </div>`
-      : `<div class="search-row"><input class="search" id="txSearch" type="search" placeholder="دوّر: أكل، اوبر، 150…" value="${esc(txFilter.q)}"><button class="btn small" id="selStart" ${list.length ? '' : 'disabled'}>تحديد</button></div>`}
+      ${sel ? `<div class="selbar">${selbarHtml()}</div>`
+      : `<div class="search-row"><input class="search" id="txSearch" type="search" placeholder="دوّر: أكل، اوبر، 150…" value="${esc(txFilter.q)}"><button class="btn small" id="selStart">تحديد</button></div>`}
       <div class="filters">${typeChips.map(([k, n]) => `<button class="chip" data-ft="${k}" aria-pressed="${txFilter.type === k}">${n}</button>`).join('')}
         ${S.accounts.map(a => `<button class="chip" data-fa="${esc(a.id)}" aria-pressed="${txFilter.acc === a.id}">${esc(a.name)}</button>`).join('')}</div>
       ${catList.length ? `<div class="filters">${catList.map(({ c, v }) => `<button class="chip${v ? '' : ' dim'}" data-fc="${esc(c.id)}" aria-pressed="${txFilter.cat === c.id}">${esc(c.icon)} ${esc(c.name)}${v ? ` <span class="num">${fmt(v)}</span>` : ''}</button>`).join('')}</div>` : ''}
-      ${txFilter.cat ? `<div class="hint">إجمالي «${esc((catById(txFilter.cat) || {}).name || '')}» في ${MONTHS[cur.m]}: <b class="num">${fmt(catTotal)}</b> ${esc(S.settings.currency)} · ${list.length} ${list.length === 1 ? 'عملية' : 'عمليات'}</div>` : ''}
-      <div class="card" style="padding-block:4px 8px">
-        ${list.length ? Object.keys(groups).map(d => {
-          const dayOut = groups[d].filter(myExp).reduce((s, t) => s + t.amount, 0);
-          return `<div class="day-head"><span>${dayLabel(d)}</span><span>${dayOut ? '−' + money(dayOut) : ''}</span></div><div class="list">${groups[d].map(t => txRow(t, sel)).join('')}</div>`;
-        }).join('') : `<div class="empty">مفيش عمليات في ${MONTHS[cur.m]} ${txFilter.q || txFilter.acc || txFilter.type !== 'all' ? 'بالفلتر ده' : ''}.</div>`}
-      </div>`;
+      <div id="txBody"></div>`;
+    renderTxBody(Math.max(TX_PAGE, txShown));
     const s = $('#txSearch', el);
-    if (s) s.addEventListener('input', () => { txFilter.q = s.value; const pos = s.selectionStart; renderTx(); const n = $('#txSearch'); n.focus(); n.setSelectionRange(pos, pos); });
-    const startSel = $('#selStart', el); if (startSel) startSel.onclick = () => { sel = new Set(); renderTx(); };
-    if (sel) {
-      $('#selCancel', el).onclick = () => { sel = null; renderTx(); };
-      $('#selAll', el).onclick = () => { if (allOn) sel.clear(); else list.forEach(t => sel.add(t.id)); renderTx(); };
-      $('#selDel', el).onclick = () => deleteSelected();
-    }
-    $$('[data-ft]', el).forEach(b => b.addEventListener('click', () => { txFilter.type = b.dataset.ft; const c = catById(txFilter.cat); if (c && txFilter.type !== 'all' && c.kind !== txFilter.type) txFilter.cat = ''; renderTx(); }));
-    $$('[data-fa]', el).forEach(b => b.addEventListener('click', () => { txFilter.acc = txFilter.acc === b.dataset.fa ? '' : b.dataset.fa; renderTx(); }));
-    $$('[data-fc]', el).forEach(b => b.addEventListener('click', () => { txFilter.cat = txFilter.cat === b.dataset.fc ? '' : b.dataset.fc; renderTx(); }));
-    $$('[data-tx]', el).forEach(b => {
-      b.addEventListener('click', () => {
-        if (Date.now() < ignoreClickUntil) return;
-        const id = b.dataset.tx;
-        if (sel) { sel.has(id) ? sel.delete(id) : sel.add(id); renderTx(); }
-        else openTxSheet(S.txns.find(t => t.id === id));
-      });
-      // ضغطه طويله على أي عمليه تبدأ التحديد بيها
-      let timer, x0, y0;
-      b.addEventListener('pointerdown', e => {
-        x0 = e.clientX; y0 = e.clientY; clearTimeout(timer);
-        if (sel) return;
-        timer = setTimeout(() => { longFired = true; sel = new Set([b.dataset.tx]); if (navigator.vibrate) navigator.vibrate(15); renderTx(); }, 480);
-      });
-      b.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) clearTimeout(timer); });
-      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => clearTimeout(timer)));
-      b.addEventListener('contextmenu', e => e.preventDefault());
+    // الخانه نفسها مبتتلمسش وانت بتكتب، عشان الكيبورد العربي ميتلخبطش. القايمه بس بتتحدث.
+    if (s) s.addEventListener('input', () => {
+      txFilter.q = s.value; clearTimeout(txSearchTimer);
+      txSearchTimer = setTimeout(() => { if (view !== 'tx' || sel) return; txList = txMatches(); renderTxBody(TX_PAGE); }, 120);
     });
+    const startSel = $('#selStart', el); if (startSel) startSel.onclick = () => { if (!txList.length) return; sel = new Set(); renderTx(); };
+    if (sel) bindSelbar();
+    const refilter = () => { txShown = 0; renderTx(); };
+    $$('[data-ft]', el).forEach(b => b.addEventListener('click', () => { txFilter.type = b.dataset.ft; const c = catById(txFilter.cat); if (c && txFilter.type !== 'all' && c.kind !== txFilter.type) txFilter.cat = ''; refilter(); }));
+    $$('[data-fa]', el).forEach(b => b.addEventListener('click', () => { txFilter.acc = txFilter.acc === b.dataset.fa ? '' : b.dataset.fa; refilter(); }));
+    $$('[data-fc]', el).forEach(b => b.addEventListener('click', () => { txFilter.cat = txFilter.cat === b.dataset.fc ? '' : b.dataset.fc; refilter(); }));
   }
+  function bindSelbar() {
+    $('#selCancel').onclick = () => { sel = null; renderTx(); };
+    $('#selAll').onclick = () => { if (sel.size === txList.length) sel.clear(); else txList.forEach(t => sel.add(t.id)); renderTx(); };
+    $('#selDel').onclick = () => deleteSelected();
+  }
+  function renderTxBody(count) {
+    const body = $('#txBody'); if (!body) return;
+    if (txMore) { txMore.disconnect(); txMore = null; }
+    txShown = 0;
+    const c = catById(txFilter.cat);
+    body.innerHTML = `${c ? `<div class="hint" style="margin-bottom:10px">إجمالي «${esc(c.name)}» في ${MONTHS[cur.m]}: <b class="num">${fmt(txList.reduce((s, t) => s + t.amount, 0))}</b> ${esc(S.settings.currency)} · ${txList.length} ${txList.length === 1 ? 'عملية' : 'عمليات'}</div>` : ''}
+      <div class="card" style="padding-block:4px 8px" id="txCard">${txList.length ? '' : `<div class="empty">مفيش عمليات في ${MONTHS[cur.m]}${txFilter.q || txFilter.acc || txFilter.cat || txFilter.type !== 'all' ? ' بالفلتر ده' : ''}.</div>`}</div><div id="txEnd"></div>`;
+    appendTx(count);
+    if (txShown < txList.length && window.IntersectionObserver) {
+      txMore = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) appendTx(TX_PAGE); }, { rootMargin: '800px' });
+      txMore.observe($('#txEnd'));
+    }
+  }
+  function appendTx(count) {
+    const from = txShown, part = txList.slice(from, window.IntersectionObserver ? from + count : undefined);
+    if (!part.length) return;
+    let html = '', day = from ? txList[from - 1].date : null;
+    const flush = () => { if (html) { $('#txCard').insertAdjacentHTML('beforeend', html); html = ''; } };
+    for (let i = 0; i < part.length;) {
+      let j = i; while (j < part.length && part[j].date === part[i].date) j++;
+      const d = part[i].date;
+      if (d !== day) {
+        const out = txList.reduce((s, t) => s + (t.date === d && myExp(t) ? t.amount : 0), 0);
+        html += `<div class="day-head"><span>${dayLabel(d)}</span><span>${out ? '−' + money(out) : ''}</span></div>`;
+      }
+      html += `<div class="list">${part.slice(i, j).map(t => txRow(t, sel)).join('')}</div>`;
+      i = j; day = d;
+    }
+    flush();
+    txShown = from + part.length;
+    if (txShown >= txList.length && txMore) { txMore.disconnect(); txMore = null; }
+  }
+  // مستمع واحد للقايمه كلها بدل 7 لكل صف
+  (() => {
+    const box = $('#v-tx'); let timer, x0, y0;
+    const rowOf = e => e.target.closest('[data-tx]');
+    box.addEventListener('click', e => {
+      const row = rowOf(e); if (!row || Date.now() < ignoreClickUntil) return;
+      const t = S.txns.find(x => x.id === row.dataset.tx); if (!t) return;
+      if (!sel) return openTxSheet(t);
+      sel.has(t.id) ? sel.delete(t.id) : sel.add(t.id);
+      row.outerHTML = txRow(t, sel);
+      $('.selbar', box).innerHTML = selbarHtml(); bindSelbar();
+    });
+    // ضغطه طويله على أي عمليه تبدأ التحديد بيها
+    box.addEventListener('pointerdown', e => {
+      clearTimeout(timer); const row = rowOf(e); if (!row || sel) return;
+      x0 = e.clientX; y0 = e.clientY;
+      timer = setTimeout(() => { longFired = true; sel = new Set([row.dataset.tx]); if (navigator.vibrate) navigator.vibrate(15); renderTx(); }, 480);
+    });
+    box.addEventListener('pointermove', e => { if (Math.abs(e.clientX - x0) > 10 || Math.abs(e.clientY - y0) > 10) clearTimeout(timer); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => box.addEventListener(ev, () => clearTimeout(timer)));
+    box.addEventListener('contextmenu', e => { if (rowOf(e)) e.preventDefault(); });
+  })();
 
   async function deleteSelected() {
     const ids = new Set(sel);
@@ -585,7 +641,8 @@
       <div class="card"><div class="card-head"><h2>البيانات</h2></div>
         <div class="actions" style="flex-wrap:wrap"><button class="btn" id="expCsv">تصدير Excel (CSV)</button><button class="btn" id="expJson">نسخة احتياطية (JSON)</button></div>
         <div class="actions" style="flex-wrap:wrap"><button class="btn" id="impJson">استرجاع نسخة احتياطية</button><button class="btn danger" id="wipe">مسح كل البيانات</button></div>
-        <p class="hint">البيانات متخزنة على موبايلك بس. اعمل نسخة احتياطية كل فترة وابعتها لنفسك على الواتساب أو الدرايف.</p>
+        ${isNative ? `<div class="set-row"><div><div class="t">نسخة تلقائية كل أسبوع</div><div class="d">${S.settings.backup.failed ? '⚠️ آخر محاولة فشلت' : S.settings.backup.last ? `آخر نسخة: ${esc(dayLabel(iso(new Date(S.settings.backup.last))))} في Documents/Masroofy` : 'في مجلد Documents/Masroofy على الموبايل'}</div></div><button class="btn small ${S.settings.backup.auto ? 'primary' : ''}" id="bkAuto">${S.settings.backup.auto ? 'شغّالة' : 'مقفولة'}</button></div>` : ''}
+        <p class="hint">البيانات متخزنة على موبايلك بس. لو الموبايل ضاع، النسخة التلقائية بتضيع معاه، فابعت نسخة لنفسك على الواتساب أو الدرايف كل فترة.</p>
       </div>
       <div class="card"><div class="card-head"><h2>إزاي تتكلم معاه</h2></div>
         <p class="hint">قول المبلغ والحاجة، والحساب لو مش الافتراضي:<br>
@@ -597,7 +654,7 @@
       </div>
       <p class="hint" style="text-align:center">مصروفي 1.0</p>`;
     $$('[data-theme-opt]', el).forEach(b => b.addEventListener('click', () => { S.settings.theme = b.dataset.themeOpt; save(); applyTheme(); renderSet(); }));
-    $('#setBudget', el).addEventListener('change', e => { S.budget.monthly = Math.max(0, parseFloat(MasroofyParser.normalize(e.target.value)) || 0); save(); toast('اتحفظت الميزانية'); });
+    $('#setBudget', el).addEventListener('change', e => { S.budget.monthly = Math.max(0, numIn(e.target.value)); save(); toast('اتحفظت الميزانية'); });
     $('#setDefAcc', el).addEventListener('change', e => { S.settings.defaultAccount = e.target.value; save(); });
     $('#setCur', el).addEventListener('change', e => { S.settings.currency = e.target.value.trim() || 'ج.م'; save(); });
     $('#setAuto', el).addEventListener('click', () => { S.settings.autoSave = !S.settings.autoSave; save(); renderSet(); });
@@ -605,11 +662,12 @@
     $('#addCat', el).addEventListener('click', () => openCatSheet(null));
     bindSmsCard(el);
     bindNotifyCard(el);
+    const ba = $('#bkAuto', el); if (ba) ba.addEventListener('click', () => toggleAutoBackup(!S.settings.backup.auto));
     $('#expCsv', el).addEventListener('click', exportCsv);
     $('#expJson', el).addEventListener('click', exportJson);
     $('#impJson', el).addEventListener('click', () => $('#importFile').click());
     $('#wipe', el).addEventListener('click', async () => {
-      if (await confirmSheet('تمسح كل البيانات؟', 'كل العمليات والحسابات هتتمسح ومش هترجع. اعمل نسخة احتياطية الأول لو محتاجها.', 'امسح كله')) { S = fresh(); save(); applyTheme(); toast('اتمسح كل حاجة'); go('home'); }
+      if (await confirmSheet('تمسح كل البيانات؟', 'كل العمليات والحسابات هتتمسح ومش هترجع. اعمل نسخة احتياطية الأول لو محتاجها.', 'امسح كله')) { S = fresh(); save(); applyTheme(); scheduleReminders(); toast('اتمسح كل حاجة'); go('home'); }
     });
   }
 
@@ -671,7 +729,7 @@
         if (d.clientId === '__new') { if (!d.newClient) { toast('اكتب اسم العميل'); return; } d.clientId = addClient(d.newClient).id; }
         if (d.type === 'income' && d.categoryId === 'client_in' && !d.clientId) { toast('اختار العميل اللي بعت الفلوس'); return; }
         const rec = { id: d.id || uid(), type: d.type, amount: amt, categoryId: d.type === 'transfer' ? null : d.categoryId, accountId: d.accountId, toAccountId: d.type === 'transfer' ? d.toAccountId : null, date: d.date, note: d.note.trim(), createdAt: d.createdAt || new Date().toISOString(), source: d.source || 'manual', text: d.text };
-        ['sms', 'merchant', 'time', 'smsFrom', 'smsCard'].forEach(k => { if (d[k] != null) rec[k] = d[k]; });
+        ['sms', 'merchant', 'time', 'smsFrom', 'smsCard', 'got'].forEach(k => { if (d[k] != null) rec[k] = d[k]; });
         rec.clientId = d.type !== 'transfer' && d.clientId ? d.clientId : undefined;
         rec.adsMine = d.type === 'expense' && d.categoryId === 'ads' && !rec.clientId ? true : undefined;
         if (!isNew) {
@@ -731,7 +789,7 @@
         const name = $('#aName', sh).value.trim(); if (!name) { toast('اكتب اسم الحساب'); return; }
         const rec = isNew ? { id: uid() } : acc;
         rec.name = name; rec.type = $('#aType', sh).value;
-        const newInit = parseFloat(MasroofyParser.normalize($('#aInit', sh).value)) || 0;
+        const newInit = parseNum($('#aInit', sh).value);
         if (!isNew && Math.abs(newInit - (+rec.initial || 0)) > 0.001) rec.calibrated = false;
         rec.initial = newInit;
         rec.keywords = $('#aKw', sh).value.split(/[،,]/).map(s => s.trim()).filter(Boolean);
@@ -743,7 +801,7 @@
         cards.forEach(c => { movedCards += linkCard(c, rec.id); });
         if (movedCards) setTimeout(() => toast(`اتنقل ${movedCards} عملية للحساب ده حسب رقم الكارت`), 2300);
         const bal = $('#aBal', sh) && $('#aBal', sh).value.trim();
-        if (bal) { const target = parseFloat(MasroofyParser.normalize(bal)); if (!isNaN(target)) rec.initial += target - balance(rec.id); }
+        if (/\d/.test(N(bal))) { const target = parseNum(bal); rec.initial += target - balance(rec.id); }
         save(); closeSheet(); render(); toast('اتحفظ الحساب');
       };
       const del = $('#aDel', sh);
@@ -822,6 +880,8 @@
   /* ---------- الإدخال الذكي ---------- */
   function parseCtx() { return { accounts: S.accounts, categories: S.categories, defaultAccountId: S.settings.defaultAccount, today: new Date() }; }
 
+  const draftToTxn = d => ({ id: uid(), clientId: d.clientId, adsMine: d.adsMine, type: d.type, amount: d.amount, categoryId: d.categoryId, accountId: d.accountId, toAccountId: d.toAccountId, date: d.date, note: d.note, createdAt: new Date().toISOString(), source: 'voice', text: d.text });
+
   function handleText(text) {
     text = (text || '').trim(); if (!text) return;
     if (voiceDebt(text)) return;
@@ -838,9 +898,13 @@
     if (!drafts.length) return;
     const complete = drafts.filter(d => d.amount > 0);
     if (!complete.length) { openTxSheet(Object.assign({}, drafts[0], { amount: '', source: 'voice' })); toast('مسمعتش المبلغ، كمّله هنا'); return; }
+    complete.forEach(d => {
+      const t = N(d.text || '');
+      if (CLIENT_CATS.includes(d.categoryId) || /عميل/.test(t)) { const c = clientIn(d.text || text); if (c) d.clientId = c.id; }
+      if (d.categoryId === 'ads' && !d.clientId && /(^|\s)(ليا|ليه انا|بتاعي|بتاعتي|لنفسي|لصفحتي)(\s|$)/.test(t)) d.adsMine = true;
+    });
     if (!S.settings.autoSave) { reviewDrafts(complete, text); return; }
-    complete.forEach(d => { if (CLIENT_CATS.includes(d.categoryId) || /(عميل|للعميل)/.test(N(d.text || ''))) { const c = clientIn(d.text || text); if (c) d.clientId = c.id; } });
-    const recs = complete.map(d => ({ id: uid(), clientId: d.clientId, adsMine: d.categoryId === 'ads' && !d.clientId && /(^|\s)(ليا|ليه انا|بتاعي|بتاعتي|لنفسي|لصفحتي)(\s|$)/.test(N(d.text || '')) ? true : undefined, type: d.type, amount: d.amount, categoryId: d.categoryId, accountId: d.accountId, toAccountId: d.toAccountId, date: d.date, note: d.note, createdAt: new Date().toISOString(), source: 'voice', text: d.text }));
+    const recs = complete.map(draftToTxn);
     S.txns.push(...recs); save(); render();
     $('#smartInput').value = '';
     const r = recs[0]; const c = catById(r.categoryId); const a = accById(r.accountId);
@@ -865,7 +929,7 @@
         else openTxSheet(Object.assign({}, d, { source: 'voice' }), { onSaved: rec => { items.splice(+b.dataset.i, 1); if (items.length) setTimeout(() => reviewDrafts(items, text), 50); } });
       });
       $('#rOk', sh).onclick = () => {
-        if (!saved) { items.forEach(d => S.txns.push({ id: uid(), type: d.type, amount: d.amount, categoryId: d.categoryId, accountId: d.accountId, toAccountId: d.toAccountId, date: d.date, note: d.note, createdAt: new Date().toISOString(), source: 'voice', text: d.text })); save(); render(); toast('اتسجل ✓'); $('#smartInput').value = ''; }
+        if (!saved) { S.txns.push(...items.map(draftToTxn)); save(); render(); toast('اتسجل ✓'); $('#smartInput').value = ''; }
         closeSheet();
       };
       const no = $('#rNo', sh); if (no) no.onclick = closeSheet;
@@ -935,15 +999,45 @@
   /* ---------- التصدير والاستيراد ---------- */
   function exportCsv() {
     const typeName = { expense: 'مصروف', income: 'دخل', transfer: 'تحويل' };
-    const rows = [['التاريخ', 'النوع', 'المبلغ', 'التصنيف', 'الحساب', 'إلى حساب', 'ملاحظة', 'الطريقة']];
+    const rows = [['التاريخ', 'النوع', 'المبلغ', 'التصنيف', 'الحساب', 'إلى حساب', 'ملاحظة', 'فلوس مين', 'الطريقة']];
     S.txns.slice().sort((a, b) => a.date.localeCompare(b.date)).forEach(t => {
       const c = catById(t.categoryId), a = accById(t.accountId), to = accById(t.toAccountId);
-      rows.push([t.date, typeName[t.type], t.amount, c ? c.name : '', a ? a.name : '', to ? to.name : '', t.note || '', t.source === 'voice' ? 'صوت' : t.source === 'sms' ? 'رسالة' : 'يدوي']);
+      rows.push([t.date, typeName[t.type], t.amount, c ? c.name : '', a ? a.name : '', to ? to.name : '', t.note || '', t.clientId ? clientName(t.clientId) : '', t.source === 'voice' ? 'صوت' : t.source === 'sms' ? 'رسالة' : 'يدوي']);
     });
     const csv = '﻿' + rows.map(r => r.map(v => { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n');
     shareFile(`masroofy-${today()}.csv`, csv, 'text/csv');
   }
   function exportJson() { shareFile(`masroofy-backup-${today()}.json`, JSON.stringify(S, null, 1), 'application/json'); }
+
+  // كل أسبوع في مجلد Documents/Masroofy على الموبايل (بيفضل موجود حتى لو التطبيق اتمسح). من غير نص الرسايل.
+  async function writeBackup() {
+    const FS = plugin('Filesystem'); if (!FS) return false;
+    const name = `masroofy-${today()}-${String(Date.now()).slice(-5)}.json`;
+    const data = JSON.stringify(Object.assign({}, S, { txns: S.txns.map(t => { const c = Object.assign({}, t); delete c.sms; return c; }), smsPending: S.smsPending.map(t => { const c = Object.assign({}, t); delete c.sms; return c; }) }));
+    try {
+      await FS.writeFile({ path: 'Masroofy/' + name, data, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+      Object.assign(S.settings.backup, { last: Date.now(), file: name, failed: false });
+    } catch (e) { S.settings.backup.failed = true; }
+    markDirty();
+    return !S.settings.backup.failed;
+  }
+  function autoBackup() {
+    const b = S.settings.backup;
+    if (isNative && b.auto && S.txns.length && Date.now() - (b.last || 0) > 7 * 86400e3) writeBackup().then(() => { if (view === 'set' || S.settings.backup.failed) render(); });
+  }
+  async function toggleAutoBackup(on) {
+    S.settings.backup.auto = on; S.settings.backup.asked = Date.now(); save();
+    if (on) toast(await writeBackup() ? 'اتعملت أول نسخة في Documents/Masroofy ✓ وهتتعمل كل أسبوع' : 'مقدرتش أكتب الملف على الموبايل. استخدم «نسخة احتياطية» وابعتها لنفسك');
+    render();
+  }
+  function backupNudge() {
+    const b = S.settings.backup;
+    if (!isNative || S.txns.length < 20) return '';
+    if (b.auto && b.failed) return '<div class="card warn-card"><b>⚠️ النسخة الاحتياطية التلقائية مش بتتعمل</b><p class="hint">اعمل نسخة بنفسك من الإعدادات وابعتها لنفسك.</p></div>';
+    if (b.auto || (b.asked && Date.now() - b.asked < 30 * 86400e3)) return '';
+    return `<div class="card"><b>بياناتك على الموبايل ده بس</b><p class="hint">لو التطبيق اتمسح هتروح. أعمل نسخة احتياطية لوحدي كل أسبوع في مجلد Documents على الموبايل؟</p>
+      <div class="actions"><button class="btn" id="bkLater">مش دلوقتي</button><button class="btn primary" id="bkOn">شغّلها</button></div></div>`;
+  }
 
   async function shareFile(name, content, mime) {
     const FS = plugin('Filesystem'), SH = plugin('Share');
@@ -977,7 +1071,7 @@
       const d = JSON.parse(await f.text());
       if (!Array.isArray(d.txns) || !Array.isArray(d.accounts)) throw new Error('bad');
       if (await confirmSheet('تسترجع النسخة دي؟', `فيها ${d.txns.length} عملية و${d.accounts.length} حساب. البيانات الحالية هتتبدل بيها.`, 'استرجع')) {
-        const f0 = fresh(); S = Object.assign(f0, d, { settings: Object.assign(f0.settings, d.settings || {}), budget: Object.assign(f0.budget, d.budget || {}) }); save(); applyTheme(); render(); toast('اترجعت البيانات ✓');
+        S = hydrate(d); save(); applyTheme(); scheduleReminders(); render(); toast('اترجعت البيانات ✓');
       }
     } catch (err) { toast('الملف ده مش نسخة احتياطية من مصروفي'); }
   });
@@ -1124,23 +1218,40 @@
     return { rec, acc, p, pid, rule };
   }
 
+  // نفس نص الرساله ممكن ييجي مرتين لعمليتين مختلفتين، فالتكرار = نفس النص في نفس الوقت (± 10 دقايق)
+  function seenIndex() {
+    const m = new Map();
+    S.smsSeen.forEach(x => { const [k, min] = x.split('@'); if (!m.has(k)) m.set(k, []); m.get(k).push(min ? +min : null); });
+    return m;
+  }
+  function wasSeen(index, key, date, anyTime) {
+    const mins = index.get(key); if (!mins) return false;
+    const at = date / 60e3;
+    // المتسجل قبل ما نحفظ الوقت (null): بيتحسب للرسايل اللي قبل التحديث بس
+    return anyTime || mins.some(x => x == null ? date <= S.smsSeenAt : Math.abs(x - at) <= 10);
+  }
+
   function ingestSms(messages, opts = {}) {
     createdAccounts = [];
-    const seen = new Set(S.smsSeen);
+    const seen = seenIndex();
     const added = [], pending = [];
     const seenBefore = S.smsSeen.length;
     const review = S.settings.sms.review && !opts.pasted;
     messages.slice().sort((a, b) => a.date - b.date).forEach(m => {
       if (!opts.pasted && MasroofySms.isPhoneSender(m.address)) return; // رسايل الناس العاديه
       const key = MasroofySms.keyOf(m);
-      if (seen.has(key)) return;
+      if (wasSeen(seen, key, m.date, opts.pasted)) return;
       const a = analyzeSms(m, opts);
       if (!a.p) return;
-      seen.add(key); S.smsSeen.push(key);
+      const min = Math.round(m.date / 60e3);
+      if (!seen.has(key)) seen.set(key, []);
+      seen.get(key).push(min); S.smsSeen.push(key + '@' + min);
       if (a.skip) return;
       const { rec, acc, p } = a;
       if (p.balance != null && (!acc.smsBalanceAt || p.time >= acc.smsBalanceAt)) { acc.smsBalance = p.balance; acc.smsBalanceAt = p.time; }
-      if (dupOfTransfer(rec)) return; // الطرف التاني لتحويل متسجل خلاص
+      const side = p.kind === 'income' ? 'i' : 'o';
+      if (dupOfTransfer(rec, side)) return; // الطرف التاني لتحويل متسجل خلاص
+      if (rec.type === 'transfer') rec.got = p.kind === 'atm' ? 'oi' : side;
       if (review) { S.smsPending.push(rec); pending.push(rec); }
       else { S.txns.push(rec); added.push(rec); }
     });
@@ -1185,7 +1296,11 @@
 
   // ===== التحويل بين حساباتك =====
   // بيوصل في رسالتين (خصم من حساب وإيداع في حساب تاني)، فلازم يتجمعوا في عملية تحويل واحده
-  const tTime = t => t.time || Date.parse(t.date + 'T12:00:00');
+  const tTime = t => {
+    if (t.time) return t.time;
+    const c = Date.parse(t.createdAt || '');
+    return c && iso(new Date(c)) === t.date ? c : Date.parse(t.date + 'T12:00:00');
+  };
   const TRANSFER_WORDS = /(تحويل|حواله|transfer|instapay|انستا ?باي|ipn|استلام|received|sent|ارسال|وارد)/i;
   const transferish = t => (t.type === 'expense' && (t.categoryId === 'transfer_out' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))))
     || (t.type === 'income' && (t.categoryId === 'transfer_in' || t.categoryId === 'other_in' || TRANSFER_WORDS.test(N((t.note || '') + ' ' + (t.sms || '')))));
@@ -1234,7 +1349,7 @@
   }
   function mergePair(out, inc) {
     const fee = Math.round((out.amount - inc.amount) * 100) / 100;
-    Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, amount: Math.min(out.amount, inc.amount), note: 'تحويل بين حساباتك', sms: out.sms || inc.sms });
+    Object.assign(out, { type: 'transfer', toAccountId: inc.accountId, categoryId: null, amount: Math.min(out.amount, inc.amount), note: 'تحويل بين حساباتك', got: 'oi', sms: out.sms || inc.sms });
     S.txns = S.txns.filter(t => t !== inc);
     // لو الخصم أكبر من اللي وصل، الفرق رسوم تحويل
     if (fee > 0.009) S.txns.push({ id: uid(), type: 'expense', amount: fee, categoryId: 'bills', accountId: out.accountId, toAccountId: null, date: out.date, time: out.time, note: 'رسوم تحويل', createdAt: new Date().toISOString(), source: out.source || 'manual' });
@@ -1265,13 +1380,59 @@
     return from && dest && from.acc.id !== dest.acc.id ? { from: from.acc, to: dest.acc } : null;
   }
 
-  // الرساله التانيه لتحويل اتسجل خلاص متتسجلش تاني
-  function dupOfTransfer(rec) {
-    if (rec.type === 'transfer') {
-      return S.txns.some(t => t.type === 'transfer' && t.id !== rec.id && t.accountId === rec.accountId && t.toAccountId === rec.toAccountId && closeAmounts(t.amount, rec.amount) && Math.abs(tTime(t) - tTime(rec)) <= 3 * 3600e3);
-    }
-    return S.txns.some(t => t.type === 'transfer' && closeAmounts(t.amount, rec.amount) && Math.abs(tTime(t) - tTime(rec)) <= 3 * 3600e3
-      && (rec.type === 'income' ? t.toAccountId === rec.accountId : t.accountId === rec.accountId) && t.id !== rec.id);
+  // التحويل الواحد بييجي عليه رسالتين بالكتير: خصم (o) وإضافه (i). got بيقول وصل منهم إيه،
+  // عشان الرساله التانيه بس هي اللي تتعدّى، ومفيش سحبه أو عمليه تانيه بنفس المبلغ تضيع.
+  const gotSide = (t, side) => (t.got != null ? t.got : t.source === 'sms' ? 'oi' : '').includes(side);
+  function dupOfTransfer(rec, side) {
+    if (rec.type !== 'transfer' && !transferish(rec)) return false; // شراء عادي عمره ما يبقى تكرار لتحويل
+    const time = tTime(rec);
+    const t = S.txns.concat(S.smsPending).find(t => t.type === 'transfer' && t.id !== rec.id && !gotSide(t, side) && closeAmounts(t.amount, rec.amount)
+      && (rec.type === 'transfer' ? t.accountId === rec.accountId && t.toAccountId === rec.toAccountId : rec.type === 'income' ? t.toAccountId === rec.accountId : t.accountId === rec.accountId)
+      && Math.abs(tTime(t) - time) <= 3 * 3600e3);
+    if (!t) return false;
+    t.got = (t.got || '') + side;
+    return true;
+  }
+
+  // قلتها بصوتك (أو كتبتها) وكمان جت برساله: نفس المبلغ بالظبط في خلال 3 ساعات. بنسأل، مبنمسحش لوحدنا.
+  function findDoubles() {
+    return cached('doubles', () => {
+      const from = Date.now() - 30 * 86400e3, debts = debtLinkedIds();
+      const recent = S.txns.filter(t => t.type === 'expense' && !t.notDouble && tTime(t) >= from);
+      const byAmount = new Map();
+      recent.forEach(t => { if (t.source === 'sms' && !debts.has(t.id)) { if (!byAmount.has(t.amount)) byAmount.set(t.amount, []); byAmount.get(t.amount).push(t); } });
+      const used = new Set(), out = [];
+      recent.forEach(mine => {
+        if (mine.source === 'sms') return;
+        const best = (byAmount.get(mine.amount) || []).filter(x => !used.has(x.id) && Math.abs(tTime(x) - tTime(mine)) <= 3 * 3600e3).sort((a, b) => Math.abs(tTime(a) - tTime(mine)) - Math.abs(tTime(b) - tTime(mine)))[0];
+        if (best) { used.add(best.id); out.push({ mine, sms: best }); }
+      });
+      return out;
+    });
+  }
+  // بنسيب تصنيفك وملاحظتك، وناخد الحساب والوقت من رسالة البنك
+  function mergeDouble({ mine, sms }) {
+    ['accountId', 'date', 'time', 'sms', 'merchant', 'smsFrom', 'smsCard'].forEach(k => { if (sms[k] != null) mine[k] = sms[k]; });
+    if (!mine.clientId && sms.clientId) mine.clientId = sms.clientId;
+    mine.source = 'sms';
+    S.txns = S.txns.filter(t => t !== sms);
+  }
+  function doublesSheet() {
+    const list = findDoubles();
+    if (!list.length) { closeSheet(); render(); return; }
+    const line = t => `${esc((catById(t.categoryId) || {}).name || '')}${t.note ? ' · ' + esc(t.note) : ''} · ${esc((accById(t.accountId) || {}).name || '')}`;
+    openSheet(`<h3>متسجلة مرتين؟</h3>
+      <p class="hint">نفس المبلغ اتسجل منك ومن رسالة البنك في وقت قريب. لو نفس العملية، ادمجهم: بيفضل تصنيفك، والحساب بيتاخد من الرسالة.</p>
+      ${list.map((x, i) => `<div class="dbl"><div><b class="num">${fmt(x.mine.amount)}</b> <span class="cb-n">${esc(S.settings.currency)} · ${esc(dayLabel(x.mine.date))}</span></div>
+        <div class="tx-s">${x.mine.source === 'voice' ? '🎙' : '✍️'} ${line(x.mine)}</div><div class="tx-s">📩 ${line(x.sms)}</div>
+        <div class="actions"><button class="btn small" data-dkeep="${i}">لأ، عمليتين</button><button class="btn small primary" data-dmerge="${i}">نفس العملية، ادمجهم</button></div></div>`).join('')}`, sh => {
+      $$('[data-dmerge]', sh).forEach(b => b.onclick = () => {
+        const before = S.txns.map(t => Object.assign({}, t));
+        mergeDouble(list[+b.dataset.dmerge]); save(); render(); doublesSheet();
+        toast('اتدمجوا ✓', 'تراجع', () => { S.txns = before; save(); closeSheet(); render(); });
+      });
+      $$('[data-dkeep]', sh).forEach(b => b.onclick = () => { list[+b.dataset.dkeep].mine.notDouble = true; save(); render(); doublesSheet(); });
+    });
   }
 
   // أول مره حساب يتربط برسايل فيها رصيد، نظبط رصيده الافتتاحي على رصيد البنك
@@ -1546,7 +1707,7 @@
       $('#cDone', sh).onclick = () => { closeSheet(); render(); };
       $('#cReview', sh).onclick = () => { st.review = !st.review; save(); redraw(); };
       $('#cPair', sh).onclick = () => { st.pair = !st.pair; save(); redraw(); };
-      $('#cMin', sh).onchange = e => { st.minAmount = Math.max(0, parseFloat(N(e.target.value)) || 0); save(); toast(st.minAmount ? `هيتجاهل أي مبلغ أقل من ${fmt(st.minAmount)}` : 'هيسجل كل المبالغ'); };
+      $('#cMin', sh).onchange = e => { st.minAmount = Math.max(0, numIn(e.target.value)); save(); toast(st.minAmount ? `هيتجاهل أي مبلغ أقل من ${fmt(st.minAmount)}` : 'هيسجل كل المبالغ'); };
       $('#cAtm', sh).onchange = e => { st.atmMode = e.target.value; save(); toast('اتحفظ. ده للرسايل الجاية'); };
       // تعديل جهه: اسمها اللي يظهر والحساب
       $$('[data-sedit]', sh).forEach(b => b.onclick = () => {
@@ -1702,10 +1863,7 @@
     const LN = notifPlugin(); if (!LN) return;
     const nt = S.settings.notify;
     try {
-      const pending = await LN.getPending();
-      if (pending && pending.notifications && pending.notifications.length) await LN.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) });
-      if (!nt.enabled) return;
-      const list = nt.reminders.filter(r => r.on).map(r => {
+      const list = !nt.enabled ? [] : nt.reminders.filter(r => r.on).map(r => {
         const n = { id: r.nid, title: r.title, body: r.body || 'دوس عشان تفتح مصروفي', extra: { url: 'masroofy://' + (r.action === 'voice' ? 'voice' : 'open') }, schedule: { allowWhileIdle: true } };
         if (r.kind === 'once') {
           const at = new Date(`${r.date}T${String(r.hour).padStart(2, '0')}:${String(r.minute).padStart(2, '0')}:00`);
@@ -1719,7 +1877,12 @@
         }
         return n;
       }).filter(Boolean);
+      const pending = ((await LN.getPending()) || {}).notifications || [];
+      const sig = JSON.stringify(list), same = pending.length === list.length && list.every(n => pending.some(x => x.id === n.id));
+      if (same && nt.sig === sig) return;
+      if (pending.length) await LN.cancel({ notifications: pending.map(n => ({ id: n.id })) });
       if (list.length) await LN.schedule({ notifications: list });
+      nt.sig = sig; markDirty();
     } catch (e) { /* ignore */ }
   }
 
@@ -1809,7 +1972,7 @@
       after();
     };
     $('#nBudget', el).onclick = () => { nt.budget = !nt.budget; after(); };
-    $('#nBig', el).onchange = e => { nt.big = Math.max(0, parseFloat(N(e.target.value)) || 0); nt.lastCheck = Date.now(); save(); toast(nt.big ? `هينبهك على أي مصروف من ${fmt(nt.big)} وأكتر` : 'تنبيه المصروف الكبير اتقفل'); };
+    $('#nBig', el).onchange = e => { nt.big = Math.max(0, numIn(e.target.value)); nt.lastCheck = Date.now(); save(); toast(nt.big ? `هينبهك على أي مصروف من ${fmt(nt.big)} وأكتر` : 'تنبيه المصروف الكبير اتقفل'); };
     $$('[data-rtog]', el).forEach(b => b.onclick = async () => {
       const r = nt.reminders.find(x => x.id === b.dataset.rtog); r.on = !r.on;
       if (r.on && !nt.enabled) { if (await enableNotifications()) { nt.enabled = true; nt.lastCheck = Date.now(); } }
@@ -1974,6 +2137,8 @@
   const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
   const ymDiff = (a, b) => { const [ay, am] = a.split('-').map(Number); const [by, bm] = b.split('-').map(Number); return (by - ay) * 12 + (bm - am); };
   const ymLabel = ym => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  // بيفهم 8,000 و ٨٠٠٠ و «ألف ونص»، وبيحافظ على السالب
+  const parseNum = v => (/^\s*[-−]/.test(String(v || '')) ? -1 : 1) * numIn(v);
   const numIn = v => parseFloat(MasroofyParser.wordsToNumbers(N(String(v || ''))).replace(/[^\d.]/g, '')) || 0;
   const accOptsNone = (sel, noneLabel) => `<option value="">${esc(noneLabel)}</option>` + S.accounts.map(a => `<option value="${esc(a.id)}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
 
@@ -2358,7 +2523,7 @@
         const other = accById(otherId);
         const dup = $('#ctDup', sh) && $('#ctDup', sh).checked ? guess : null;
         if (dup) S.txns = S.txns.filter(x => x !== dup);
-        Object.assign(t, isOut ? { toAccountId: other.id } : { accountId: other.id, toAccountId: t.accountId }, { type: 'transfer', categoryId: null, note: 'تحويل بين حساباتك' });
+        Object.assign(t, isOut ? { toAccountId: other.id } : { accountId: other.id, toAccountId: t.accountId }, { type: 'transfer', categoryId: null, note: 'تحويل بين حساباتك', got: dup ? 'oi' : t.source === 'sms' ? (isOut ? 'o' : 'i') : '' });
         if (dup && dup.sms && !t.sms) t.sms = dup.sms;
         if ($('#ctRemember', sh) && $('#ctRemember', sh).checked) { const target = other; target.ownIds = target.ownIds || []; if (!target.ownIds.includes(recip)) target.ownIds.push(recip); }
         save(); closeSheet(); render();
@@ -2402,9 +2567,9 @@
         const chosen = $$('[data-pair]', sh).filter(c => c.checked).map(c => pairs[+c.dataset.pair]);
         chosen.forEach(x => mergePair(x.out, x.inc));
         const ones = $$('[data-single]', sh).filter(c => c.checked).map(c => singles[+c.dataset.single]);
-        ones.forEach(x => Object.assign(x.t, { type: 'transfer', accountId: x.oc.from.id, toAccountId: x.oc.to.id, categoryId: null, note: 'تحويل بين حساباتك' }));
+        ones.forEach(x => Object.assign(x.t, { got: x.t.type === 'expense' ? 'o' : 'i', type: 'transfer', accountId: x.oc.from.id, toAccountId: x.oc.to.id, categoryId: null, note: 'تحويل بين حساباتك' }));
         // لو الرسالتين (الخصم والإضافه) اتسجلوا الاتنين، يفضل تحويل واحد
-        ones.forEach(x => { if (S.txns.includes(x.t) && dupOfTransfer(x.t)) S.txns = S.txns.filter(t => t !== x.t); });
+        ones.forEach(x => { if (S.txns.includes(x.t) && dupOfTransfer(x.t, x.t.got)) S.txns = S.txns.filter(t => t !== x.t); });
         chosen.push(...ones);
         save(); closeSheet(); render();
         toast(`اتصلّح ${chosen.length} ${chosen.length === 1 ? 'تحويل' : 'تحويلات'} ✓`, 'تراجع', () => { S.txns = before; save(); render(); });
@@ -2531,5 +2696,6 @@
     if (R && R.addListener) R.addListener('sms', m => { if (!S.settings.sms.enabled) return; const added = ingestSms([m]); if (added.length || added.pending.length) announceSms(added); });
     smsSync();
     pushWidget();
+    setTimeout(autoBackup, 4000);
   }
 })();
