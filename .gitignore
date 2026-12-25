@@ -20,3 +20,8 @@ android/key.properties
 *.keystore
 downloads/
 *.p12
+
+# Windows app build output
+desktop/node_modules/
+desktop/app/
+desktop/dist/

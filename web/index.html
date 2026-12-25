@@ -147,6 +147,32 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tbl th { color: var(--muted); font-weight: 700; font-size: 13px; }
 .tbl tfoot td { font-weight: 800; }
 .print-only { display: none; }
+/* On phones the sell screen is one column; these wrappers only matter on a PC. */
+.sell, .sell-main, .sell-side { display: contents; }
+.qn { width: 52px; height: 36px; text-align: center; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-weight: 700; }
+.keys { display: none; }
+@media screen and (min-width: 900px) {
+  body { padding-bottom: 0; padding-inline-start: 210px; }
+  .wrap { max-width: 1280px; padding-left: 24px; padding-right: 24px; }
+  nav.tabs { inset: 0 0 0 auto; width: 210px; display: flex; flex-direction: column; gap: 6px; padding: 20px 12px; border-top: 0; border-inline-end: 1px solid var(--line); }
+  .tab { flex-direction: row; gap: 12px; font-size: 17px; padding: 12px 14px; }
+  .tab:hover, .item:hover, .prod:hover, .tile:hover { background: var(--accent-soft); }
+  .tile.main:hover { background: var(--accent); filter: brightness(1.08); }
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grid2 { max-width: 640px; }
+  .sheet .grid2 { max-width: none; }
+  .sheet-back { align-items: center; }
+  .sheet { border-radius: 20px; max-width: 520px; }
+  .toast { inset: auto auto 24px 24px; margin: 0; }
+  .sell { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 18px; align-items: start; }
+  .sell-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sell-side { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 78px; max-height: calc(100vh - 92px); overflow-y: auto; }
+  .paybar { position: sticky; inset: auto 0 0 0; border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; }
+  .sell .spacer { display: none; }
+  .keys { display: block; font-size: 13px; color: var(--muted); }
+  .keys kbd { font-family: inherit; font-weight: 700; border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 1px 7px; }
+}
 @media (prefers-reduced-motion: no-preference) { .sheet { animation: up .18s ease-out; } @keyframes up { from { transform: translateY(24px); opacity: .6; } } }
 
 @media print {
@@ -183,14 +209,19 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 const KEY = 'clientpro-shop-v1';
 const blank = () => ({ v: 1, settings: { name: '', currency: 'ج.م', lastBackup: null },
   products: [], customers: [], sales: [], payments: [], expenses: [], purchases: [], seq: 1 });
+// Set by the Windows app (desktop/preload.js); undefined in a browser.
+const desktop = window.clientproDesktop;
 let db = load();
 
 function load() {
+  if (desktop) { try { const d = JSON.parse(desktop.load()); if (d && d.v === 1) return Object.assign(blank(), d); } catch (e) {} }
   try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.v === 1) return Object.assign(blank(), d); } catch (e) {}
   return blank();
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  const json = JSON.stringify(db);
+  if (desktop) desktop.save(json).then(ok => { if (!ok) toast('مش قادر يحفظ على الجهاز. اتأكد إن فيه مساحة فاضية.'); });
+  try { localStorage.setItem(KEY, json); if (desktop) return; }
   catch (e) { toast('مش قادر يحفظ على الجهاز. اقفل الوضع الخاص (Private) في سفاري.'); }
 }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
@@ -283,7 +314,7 @@ const screens = {};
 
 screens.home = () => {
   const t = summary(period('today')), m = summary(period('month'));
-  const backupOld = !db.settings.lastBackup || Date.now() - db.settings.lastBackup > 7 * 864e5;
+  const backupOld = !desktop && (!db.settings.lastBackup || Date.now() - db.settings.lastBackup > 7 * 864e5);
   const low = db.products.filter(p => p.qty <= (p.low ?? 3));
   return `
   ${!db.settings.name ? `<div class="card no-print"><h2>أهلاً بيك 👋</h2>
@@ -338,17 +369,18 @@ const cartCost = () => cart.lines.reduce((a, l) => a + l.qty * l.cost, 0);
 screens.sell = () => {
   cart = cart || newCart();
   const c = customer(cart.customerId);
-  return `
+  return `<div class="sell"><div class="sell-main">
   <div class="seg cash"><button class="c ${cart.type === 'cash' ? 'on' : ''}" data-type="cash">💵 بيع كاش</button>
     <button class="d ${cart.type === 'credit' ? 'on' : ''}" data-type="credit">📒 بيع آجل</button></div>
   ${cart.type === 'credit' ? `<button class="card item" data-act="pickCustomer" style="width:100%;text-align:start">
     <div class="dot">👤</div><div class="grow"><div class="t">${c ? esc(c.name) : 'اختار العميل'}</div>
     <div class="s">${c ? 'عليه دلوقتي ' + moneyTxt(balanceOf(c.id)) : 'البيع الآجل لازم يكون على اسم عميل'}</div></div><span>‹</span></button>` : ''}
   <input class="in" id="q" placeholder="🔍 دوّر على صنف" value="${esc(cart.q)}" autocomplete="off">
-  <div id="prodGrid">${prodGrid()}</div>
-  ${cart.lines.length ? `<div class="card"><h2>الفاتورة</h2>
+  <div class="keys"><kbd>Enter</kbd> يضيف أول صنف (أو قارئ الباركود) &nbsp; <kbd>F2</kbd> بيع جديد &nbsp; <kbd>F9</kbd> إتمام البيع</div>
+  <div id="prodGrid">${prodGrid()}</div></div>
+  <div class="sell-side">${cart.lines.length ? `<div class="card"><h2>الفاتورة</h2>
     ${cart.lines.map((l, i) => `<div class="cart-line"><div><b>${esc(l.name)}</b><div class="muted">${money(l.price)} للقطعة</div></div>
-      <div class="qty"><button data-minus="${i}" aria-label="أقل">−</button><span class="num" style="min-width:24px;text-align:center">${fmt(l.qty)}</span><button data-plus="${i}" aria-label="أكتر">+</button></div>
+      <div class="qty"><button data-minus="${i}" aria-label="أقل">−</button><input class="qn num" data-qty="${i}" inputmode="decimal" aria-label="الكمية" value="${l.qty}"><button data-plus="${i}" aria-label="أكتر">+</button></div>
       <b class="num">${fmt(l.qty * l.price)}</b></div>`).join('')}
     <div class="sumrow" style="margin-top:8px"><span>الإجمالي</span><span>${money(cartSub())}</span></div>
     <div class="stack" style="margin-top:10px">
@@ -361,7 +393,7 @@ screens.sell = () => {
   </div>
   <div class="paybar"><div class="inner"><div class="grow"><div class="muted">المطلوب</div><div class="big" id="payTotal">${money(cartTotal())}</div></div>
     <button class="btn ${cart.type === 'cash' ? 'good' : 'warn'}" data-act="finish" style="min-width:150px">${cart.type === 'cash' ? 'تم البيع كاش' : 'سجّل على الحساب'}</button></div></div>
-  <div style="height:80px"></div>` : ''}`;
+  <div class="spacer" style="height:80px"></div>` : `<div class="card keys" style="text-align:center;padding:40px 16px">🛒<br>دوس على صنف عشان يتضاف للفاتورة</div>`}</div></div>`;
 };
 function prodGrid() {
   const q = cart.q.trim();
@@ -494,7 +526,8 @@ screens.reports = () => {
       .map(([k, t]) => `<button class="chip ${rep.kind === k ? 'on' : ''}" data-rk="${k}">${t}</button>`).join('')}</div>
     ${['sales', 'daily'].includes(rep.kind) ? `<div class="chips">${[['today', 'النهارده'], ['week', '٧ أيام'], ['month', 'الشهر ده'], ['last', 'الشهر اللي فات'], ['all', 'الكل']]
       .map(([k, t]) => `<button class="chip ${rep.period === k ? 'on' : ''}" data-rp="${k}">${t}</button>`).join('')}</div>` : ''}
-    <button class="btn block" data-act="print">🖨️ اطبع / احفظ PDF</button>
+    ${desktop ? `<div class="grid2"><button class="btn" data-act="print">🖨️ اطبع</button><button class="btn soft" data-act="pdf">📄 احفظ PDF</button></div>`
+      : '<button class="btn block" data-act="print">🖨️ اطبع / احفظ PDF</button>'}
   </div>
   ${head}${reportBody(range)}`;
 };
@@ -574,8 +607,9 @@ screens.settings = () => `
     ${db.settings.lastBackup ? '<br>آخر نسخة: ' + fdate(db.settings.lastBackup) : ''}</p>
     <div class="grid2"><button class="btn" data-act="backup">💾 احفظ نسخة</button><button class="btn soft" data-act="restore">📂 رجّع نسخة</button></div>
     <input type="file" id="restoreFile" accept=".json,application/json" hidden></div>
-  <div class="card stack"><h2>على الآيفون</h2>
-    <p class="muted">من سفاري دوس زرار المشاركة ⬆️ ← "إضافة إلى الشاشة الرئيسية". كده التطبيق يفتح زي أي برنامج، وسفاري ما يمسحش بياناته.</p></div>
+${desktop ? `  <div class="card stack"><h2>النسخ التلقائية</h2><p class="muted">البرنامج بيحفظ نسخة كل يوم لوحده في: المستندات ← ClientPro. انسخ الفولدر ده على فلاشة كل فترة.</p>
+    <button class="btn soft" data-act="openBackups">📁 افتح فولدر النسخ</button></div>` : `  <div class="card stack"><h2>على الآيفون</h2>
+    <p class="muted">من سفاري دوس زرار المشاركة ⬆️ ← "إضافة إلى الشاشة الرئيسية". كده التطبيق يفتح زي أي برنامج، وسفاري ما يمسحش بياناته.</p></div>`}
   <div class="card stack"><h2>مسح</h2><button class="btn danger" data-act="wipe">مسح كل البيانات</button></div>`;
 
 // ---------- Sheets (forms) ----------
@@ -727,7 +761,8 @@ async function backup() {
   const name = `ClientPro-نسخة-${dayKey(new Date())}.json`;
   const file = new File([data], name, { type: 'application/json' });
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); }
+    if (desktop) { if (!await desktop.saveFile(name, data)) return; }
+    else if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); }
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
     db.settings.lastBackup = Date.now(); save(); render(); toast('اتحفظت النسخة ✅');
   } catch (e) { if (e && e.name !== 'AbortError') toast('ما اتحفظتش. جرّب تاني'); }
@@ -799,6 +834,7 @@ document.addEventListener('click', e => {
     saveName: () => { const n = $('#shopName').value.trim(); if (!n) return toast('اكتب اسم المحل'); db.settings.name = n; save(); render(); },
     demo, backup, payment: () => paymentSheet(), expense: () => expenseSheet(), restock: () => restockSheet(), newProduct: () => productSheet(),
     newCustomer: () => customerSheet(), freeItem: freeItemSheet, finish: finishSale, print: () => window.print(),
+    pdf: async () => { if (await desktop.savePdf(`${repTitle()}-${dayKey(new Date())}.pdf`)) toast('اتحفظ الـ PDF ✅'); },
     pickCustomer: () => pickCustomerSheet(c => { cart.customerId = c.id; render(); }),
     payFor: () => paymentSheet(customer(d.id)),
     sellTo: () => { cart = newCart(); cart.type = 'credit'; cart.customerId = d.id; go('sell'); },
@@ -806,8 +842,9 @@ document.addEventListener('click', e => {
     delCustomer: () => { const c = customer(d.id); const b = balanceOf(c.id);
       ask('حذف العميل؟', b > 0 ? `عليه ${moneyTxt(b)}! هيتمسح هو وكل حساباته` : 'هيتمسح العميل وحساباته', 'حذف', () => {
         db.customers = db.customers.filter(x => x !== c); db.payments = db.payments.filter(p => p.customerId !== c.id);
-        db.sales.forEach(s => { if (s.customerId === c.id) { s.customerId = ''; if (s.type === 'credit') { s.type = 'cash'; } } }); save(); go('customers'); }); },
+        db.sales.forEach(s => { if (s.customerId === c.id) s.customerId = ''; }); save(); go('customers'); }); },
     saveSettings: () => { db.settings.name = $('#setName').value.trim(); db.settings.currency = $('#setCur').value.trim() || 'ج.م'; save(); toast('اتحفظ ✅'); render(); },
+    openBackups: () => desktop.openBackups(),
     restore: () => $('#restoreFile').click(),
     wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { db = blank(); cart = null; save(); go('home'); }),
   };
@@ -818,7 +855,20 @@ document.addEventListener('input', e => {
   if (e.target.id === 'disc') { cart.discInput = num(e.target.value); drawSums(); }
   if (e.target.id === 'paid') { cart.paid = num(e.target.value); drawSums(); }
 });
-document.addEventListener('change', e => { if (e.target.id === 'restoreFile' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
+document.addEventListener('change', e => {
+  if (e.target.dataset.qty) { const l = cart.lines[+e.target.dataset.qty], q = num(e.target.value); if (l && q > 0) l.qty = r2(q); return render(); } if (e.target.id === 'restoreFile' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') return closeSheet();
+  if ($('#sheetRoot').firstElementChild) return;
+  if (e.key === 'F2') { e.preventDefault(); go('sell'); setTimeout(() => $('#q') && $('#q').focus(), 50); }
+  if (e.key === 'F9' && location.hash === '#sell') { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); finishSale(); }
+  // Barcode scanners type the code and press Enter: an exact code match wins.
+  if (e.key === 'Enter' && e.target.id === 'q' && cart.q.trim()) {
+    const q = cart.q.trim(), p = db.products.find(x => x.code && x.code === q) || db.products.find(x => x.name.includes(q) || (x.code || '').includes(q));
+    if (!p) return toast('مفيش صنف بالاسم أو الكود ده');
+    cart.q = ''; addToCart(p); $('#q').focus();
+  }
+});
 $('#settingsBtn').onclick = () => go('settings');
 
 // Home-screen icon drawn at runtime (no image files needed).

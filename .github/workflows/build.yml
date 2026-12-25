@@ -87,6 +87,38 @@ jobs:
           name: ClientPro-ios
           path: ClientPro-unsigned.ipa
 
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run dist -- "-c.extraMetadata.version=${{ env.BUILD_NAME }}"
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Install it like a customer would, then sell, reload and print a PDF in the installed app.
+      - name: Test the installer
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          Start-Process dist/ClientPro-Setup.exe -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter ClientPro.exe | Select-Object -First 1
+          if (-not $exe) { throw 'ClientPro.exe was not installed' }
+          $p = Start-Process $exe.FullName -ArgumentList '--smoke' -Wait -PassThru -RedirectStandardOutput out.txt
+          Get-Content out.txt
+          if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClientPro-windows
+          path: desktop/dist/ClientPro-Setup.exe
+
   web:
     # Web version (opens in Safari / any browser): published to the gh-pages branch.
     # One-time setup: Settings → Pages → Deploy from a branch → gh-pages / (root).
@@ -106,7 +138,7 @@ jobs:
   release:
     # Publish ready-to-install files for every push to the main or app branch.
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/customer-management-ios-app-5zau5e')
-    needs: [android, ios]
+    needs: [android, ios, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,10 +161,13 @@ jobs:
             ClientPro-arm64.apk
             ClientPro-unsigned.ipa
             ClientPro-web.html
+            ClientPro-Setup.exe
           body: |
             ## تحميل التطبيق
 
             **أندرويد:** نزّل `ClientPro-arm64.apk` (أصغر، ويشتغل على أغلب الموبايلات الحديثة) أو `ClientPro.apk` (يشتغل على كل الأجهزة) وافتحه على الموبايل عشان يتسطّب (اسمح بالتثبيت من مصادر غير معروفة لو طلب).
+
+            **ويندوز 10 / 11:** نزّل `ClientPro-Setup.exe` وافتحه. لو ظهرت رسالة "Windows protected your PC" دوس More info ثم Run anyway.
 
             **نسخة الويب (سفاري):** افتح https://minapotter55.github.io/test-1/ من سفاري وبعدين مشاركة ← "إضافة إلى الشاشة الرئيسية".
 
