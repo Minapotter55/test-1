@@ -144,6 +144,12 @@ jobs:
           keyAlias=clientpro
           keyPassword=$KEYSTORE_PASSWORD
           EOF
+      - name: Test the shop app in a browser
+        run: |
+          pip install --quiet pillow
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tools/test-web.js "$RUNNER_TEMP/web-test"
       - run: gradle -p android-cashier assembleRelease assembleDebug assembleDebugAndroidTest -PbuildName=${{ env.BUILD_NAME }} -PbuildNumber=${{ env.BUILD_NUMBER }}
       - run: cp android-cashier/app/build/outputs/apk/release/app-release.apk ClientPro-Cashier.apk
       - uses: actions/upload-artifact@v4

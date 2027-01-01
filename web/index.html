@@ -197,6 +197,7 @@ body.locked nav.tabs, body.locked header.top { display: none; }
 @media (prefers-reduced-motion: no-preference) { .sheet { animation: up .18s ease-out; } @keyframes up { from { transform: translateY(24px); opacity: .6; } } }
 
 @media print {
+  :root { --bg: #fff; --card: #fff; --fg: #000; --muted: #444; --line: #ccc; --accent: #0f766e; --good: #15803d; --warn: #b45309; --bad: #b91c1c; color-scheme: light; }
   body.doc > *:not(#printRoot) { display: none !important; }
   body.doc #printRoot { display: flex; flex-wrap: wrap; gap: 3mm; }
   #printRoot img { break-inside: avoid; }
@@ -246,18 +247,24 @@ function load() {
   return blank();
 }
 function save() {
+  balances = null;
   const json = JSON.stringify(db);
   const full = () => toast('مش قادر يحفظ على الجهاز. اتأكد إن فيه مساحة فاضية.');
-  if (desktop) desktop.save(json).then(ok => { if (!ok) full(); });
+  if (desktop) { desktop.save(json).then(ok => { if (!ok) full(); }); return; }
   if (android) { if (!android.save(json)) full(); return; }
-  try { localStorage.setItem(KEY, json); if (desktop) return; }
-  catch (e) { toast('مش قادر يحفظ على الجهاز. اقفل الوضع الخاص (Private) في سفاري.'); }
+  try { localStorage.setItem(KEY, json); }
+  catch (e) { toast('آخر حاجة ما اتحفظتش! خد نسخة احتياطية دلوقتي، واقفل الوضع الخاص (Private) لو شغال.'); }
 }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const r2 = v => Math.round((+v || 0) * 100) / 100;
-const num = v => { const s = String(v ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[٫,]/g, '.'); const n = parseFloat(s); return isFinite(n) ? n : 0; };
+const digits = v => String(v ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+/** Reads what people type: 1,500 and ١٬٥٠٠ are thousands, 1,5 and ١٫٥ are one and a half. */
+const num = v => { let t = digits(v).replace(/[\s٬]/g, '').replace(/٫/g, '.').replace(/،/g, ','); t = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(t) ? t.replace(/,/g, '') : t.replace(/,/g, '.'); const n = parseFloat(t); return isFinite(n) ? Math.max(0, n) : 0; };
+/** Spelling-proof text for search: أرز = ارز, مكرونة = مكرونه. */
+const norm = v => digits(v).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[ً-ْـ]/g, '').trim();
+const finds = (q, ...texts) => { const k = norm(q); return !k || texts.some(t => norm(t).includes(k)); };
 const fmt = v => r2(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const money = v => `<span class="num">${fmt(v)}</span> ${esc(db.settings.currency)}`;
 const moneyTxt = v => `${fmt(v)} ${db.settings.currency}`;
@@ -272,7 +279,7 @@ const customer = id => db.customers.find(c => c.id === id);
 const offer = id => db.offers.find(o => o.id === id);
 
 // ---------- Serial numbers ----------
-const latin = v => String(v ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+const latin = v => digits(v).trim();
 // Scanners report a UPC code with or without its leading zero; treat both as the same.
 const codeKey = v => latin(v).replace(/^0+(?=\d)/, '').toLowerCase();
 const byCode = v => { const k = codeKey(v); return k ? db.products.find(p => codeKey(p.code) === k) : undefined; };
@@ -293,9 +300,15 @@ const subtotal = s => s.items.reduce((a, i) => a + i.qty * i.price, 0);
 const saleTotal = s => r2(Math.max(0, subtotal(s) - (s.discount || 0)));
 const saleCost = s => s.items.reduce((a, i) => a + i.qty * (i.cost || 0), 0);
 const saleProfit = s => r2(saleTotal(s) - saleCost(s));
-const balanceOf = cid => r2(
-  db.sales.filter(s => s.customerId === cid && s.type === 'credit').reduce((a, s) => a + saleTotal(s) - (s.paid || 0), 0)
-  - db.payments.filter(p => p.customerId === cid).reduce((a, p) => a + p.amount, 0));
+let balances = null; // worked out once, until the next save
+function balanceOf(cid) {
+  if (!balances) {
+    balances = new Map(); const add = (id, v) => { if (id) balances.set(id, (balances.get(id) || 0) + v); };
+    db.sales.forEach(s => { if (s.type === 'credit') add(s.customerId, saleTotal(s) - (s.paid || 0)); });
+    db.payments.forEach(p => add(p.customerId, -p.amount));
+  }
+  return r2(balances.get(cid) || 0);
+}
 const stockValue = () => db.products.reduce((a, p) => a + Math.max(0, p.qty) * p.cost, 0);
 const stockAtPrice = () => db.products.reduce((a, p) => a + Math.max(0, p.qty) * p.price, 0);
 const owedTotal = () => db.customers.reduce((a, c) => a + Math.max(0, balanceOf(c.id)), 0);
@@ -345,7 +358,8 @@ function sheet(html, onMount) {
   const root = $('#sheetRoot');
   root.innerHTML = `<div class="sheet-back"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
   const back = root.firstElementChild;
-  back.addEventListener('click', e => { if (e.target === back) closeSheet(); });
+  let typedIn = false; back.addEventListener('input', () => { typedIn = true; });
+  back.addEventListener('click', e => { if (e.target === back && !typedIn) closeSheet(); });
   root.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheet));
   onMount && onMount(root.querySelector('.sheet'));
   const first = root.querySelector('input,select'); if (first) setTimeout(() => first.focus(), 60);
@@ -367,7 +381,7 @@ const screens = {};
 const welcome = () => db.settings.name ? '' : `<div class="card no-print"><h2>أهلاً بيك 👋</h2>
     <p class="muted">اكتب اسم المحل وابدأ. أو جرّب الأول ببيانات تجريبية وبعدين امسحها من الإعدادات.</p>
     <div class="stack"><input class="in" id="shopName" placeholder="اسم المحل"><div class="grid2">
-    <button class="btn" data-act="saveName">ابدأ</button><button class="btn soft" data-act="demo">بيانات تجريبية</button></div></div></div>`;
+    <button class="btn" data-act="saveName">ابدأ</button>${db.products.length || db.sales.length ? '' : '<button class="btn soft" data-act="demo">بيانات تجريبية</button>'}</div></div></div>`;
 
 function recentSales(n) {
   const list = [...db.sales].sort((a, b) => b.date.localeCompare(a.date)).slice(0, n);
@@ -385,6 +399,15 @@ const saleItem = s => {
 // --- Sell ---
 let cart = null;
 const newCart = (type = 'cash') => ({ lines: [], type, customerId: '', discMode: 'amount', discInput: 0, discOpen: false, paid: 0, q: '', offers: [] });
+const CART = 'clientpro-cart';
+function keepCart() { try { cart && cart.lines.length ? localStorage.setItem(CART, JSON.stringify({ user: me ? me.id : '', cart })) : localStorage.removeItem(CART); } catch (e) {} }
+function reopenCart() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CART)); if (!d || d.user !== (me ? me.id : '')) return null;
+    const c = Object.assign(newCart(), d.cart); c.q = ''; c.lines = c.lines.filter(l => !l.pid || product(l.pid)); c.offers = c.offers.filter(x => offer(x.id) && offerLive(offer(x.id))); if (!customer(c.customerId)) c.customerId = '';
+    return c.lines.length ? c : null;
+  } catch (e) { return null; }
+}
 const cartSub = () => cart.lines.reduce((a, l) => a + l.qty * l.price, 0);
 
 /** What each applied offer takes off this cart. A piece is never discounted twice. */
@@ -415,7 +438,7 @@ const cartTotal = () => r2(Math.max(0, cartSub() - cartDisc()));
 const cartCost = () => cart.lines.reduce((a, l) => a + l.qty * l.cost, 0);
 
 screens.sell = () => {
-  cart = cart || newCart();
+  cart = cart || reopenCart() || newCart();
   const c = customer(cart.customerId), credit = cart.type === 'credit', live = db.offers.filter(offerLive);
   const who = c ? `<button class="linkish" data-act="pickCustomer">👤 ${esc(c.name)}${credit ? ` (عليه ${moneyTxt(balanceOf(c.id))})` : ''}</button>${credit ? '' : '<button class="linkish" data-act="dropCustomer" aria-label="شيل العميل">✕</button>'}`
     : `<button class="linkish" data-act="pickCustomer">👤 ${credit ? 'اختار العميل' : '+ عميل (اختياري)'}</button>`;
@@ -429,7 +452,7 @@ screens.sell = () => {
   <div class="sell-side">${cart.lines.length ? `<div class="card cart">
     ${cart.lines.map((l, i) => `<div class="cart-line"><div><b>${esc(l.name)}</b><div class="muted">${money(l.price)}</div></div>
       <div class="qty"><button data-minus="${i}" aria-label="أقل">−</button><input class="qn num" data-qty="${i}" inputmode="decimal" aria-label="الكمية" value="${l.qty}"><button data-plus="${i}" aria-label="أكتر">+</button></div>
-      <b class="num">${fmt(l.qty * l.price)}</b></div>`).join('')}
+      <b class="num" id="lt${i}">${fmt(l.qty * l.price)}</b></div>`).join('')}
     <div class="cart-tools">${who}${live.length ? '<button class="linkish" data-act="pickOffer">🎁 عرض</button>' : ''}${canDiscount() && !cart.discOpen ? '<button class="linkish" data-act="openDisc">٪ خصم</button>' : ''}<button class="linkish" data-act="clearCart" style="color:var(--bad)">🗑 فضّي</button></div>
     ${cart.discOpen && canDiscount() ? `<div class="stack" style="margin-top:6px">
       <div class="row"><input class="in grow" id="disc" inputmode="decimal" placeholder="${cart.discMode === 'pct' ? 'نسبة الخصم ٪' : 'قيمة الخصم بالجنيه'}" value="${cart.discInput || ''}">
@@ -438,7 +461,7 @@ screens.sell = () => {
     <div id="sums"></div>
     ${credit ? `<label class="f" style="margin-top:10px">دفع كام دلوقتي؟ (اختياري)<input class="in" id="paid" inputmode="decimal" value="${cart.paid || ''}" placeholder="0"></label>` : ''}
   </div>
-  <div class="paybar"><div class="inner"><div class="grow"><div class="muted">${fmt(cart.lines.reduce((a, l) => a + l.qty, 0))} قطعة</div><div class="big" id="payTotal">${money(cartTotal())}</div></div>
+  <div class="paybar"><div class="inner"><div class="grow"><div class="muted" id="pieces"></div><div class="big" id="payTotal">${money(cartTotal())}</div></div>
     <button class="btn ${credit ? 'warn' : 'good'}" data-act="finish" style="min-width:150px">${credit ? 'سجّل آجل' : 'تم البيع'}</button></div></div>
   <div class="spacer" style="height:80px"></div>` : `<div class="card keys" style="text-align:center;padding:40px 16px">🛒<br>دوس على صنف أو اعمل سكان عشان يتضاف</div>`}</div></div>`;
 };
@@ -447,11 +470,12 @@ function prodGrid() {
   const sold = {}, since = new Date(Date.now() - 30 * 864e5).toISOString();
   db.sales.forEach(s => { if (s.date > since) s.items.forEach(i => { sold[i.pid] = (sold[i.pid] || 0) + 1; }); });
   const q = cart.q.trim();
-  const prods = db.products.filter(p => !q || p.name.includes(q) || (p.code || '').includes(latin(q))).sort((a, b) => (sold[b.id] || 0) - (sold[a.id] || 0) || a.name.localeCompare(b.name, 'ar'));
+  const prods = db.products.filter(p => finds(q, p.name, p.code)).sort((a, b) => (sold[b.id] || 0) - (sold[a.id] || 0) || a.name.localeCompare(b.name, 'ar'));
   if (!db.products.length) return isOwner() ? empty('📦', 'ضيف أول صنف، وبعد كده البيع بضغطة أو بسكان', 'إضافة صنف', 'newProduct') : empty('📦', 'صاحب المحل لسه ما ضافش أصناف');
-  return `<div class="products">${prods.map(p => `<button class="prod ${p.qty <= 0 ? 'out' : ''}" data-add="${p.id}">
+  const more = prods.length - 60;
+  return `<div class="products">${prods.slice(0, 60).map(p => `<button class="prod ${p.qty <= 0 ? 'out' : ''}" data-add="${p.id}">
     <b>${esc(p.name)}</b><span>${money(p.price)}</span><span>${p.qty <= 0 ? 'خلص' : 'متاح ' + fmt(p.qty)}</span></button>`).join('')}
-    <button class="prod" data-act="freeItem"><b>+ صنف حر</b><span>مش متسجل</span></button></div>`;
+    <button class="prod" data-act="freeItem"><b>+ صنف حر</b><span>مش متسجل</span></button></div>${more > 0 ? `<p class="muted">وفيه ${more} صنف كمان، اكتب اسمه فوق أو اعمل سكان</p>` : ''}`;
 }
 function drawSums() {
   const el = $('#sums'); if (!el) return;
@@ -463,7 +487,8 @@ function drawSums() {
     ${offs.length || d ? `<div class="sumrow total"><span>الصافي</span><span>${money(t)}</span></div>` : ''}
     ${isOwner() && $('.keys') && matchMedia('(min-width: 900px)').matches ? `<div class="sumrow muted"><span>ربحك من البيعة دي</span><span>${money(profit)}</span></div>` : ''}
     ${cart.type === 'credit' ? `<div class="sumrow"><span>هيتسجل عليه</span><b style="color:var(--warn)">${money(Math.max(0, t - Math.min(cart.paid, t)))}</b></div>` : ''}`;
-  const pt = $('#payTotal'); if (pt) pt.innerHTML = money(t);
+  const pt = $('#payTotal'); if (pt) { pt.innerHTML = money(t); $('#pieces').textContent = `${fmt(cart.lines.reduce((a, l) => a + l.qty, 0))} قطعة`; }
+  keepCart();
 }
 function addToCart(p, quiet) {
   const l = cart.lines.find(x => x.pid === p.id);
@@ -476,7 +501,7 @@ function finishSale() {
   if (!cart.lines.length) return toast('ضيف صنف الأول');
   if (cart.type === 'credit' && !customer(cart.customerId)) return pickCustomerSheet(c => { cart.customerId = c.id; finishSale(); });
   const s = { id: uid(), no: db.seq++, date: new Date().toISOString(), type: cart.type,
-    customerId: cart.customerId || '', ...by(),
+    customerId: customer(cart.customerId) ? cart.customerId : '', ...by(),
     items: cart.lines.map(l => ({ pid: l.pid, name: l.name, qty: l.qty, price: l.price, cost: l.cost })),
     discount: cartDisc(), discMode: cart.discMode, discInput: cart.discInput };
   const offs = cartOffers(); if (offs.length) s.offers = offs;
@@ -505,16 +530,16 @@ let creditQ = '';
 function daysOwing(cid) {
   const paid = db.payments.filter(p => p.customerId === cid).map(p => p.date), sales = db.sales.filter(s => s.customerId === cid && s.type === 'credit');
   sales.forEach(s => { if (s.paid > 0) paid.push(s.date); });
-  const from = paid.length ? paid.sort().at(-1) : sales.map(s => s.date).sort()[0];
+  const from = paid.length ? paid.sort()[paid.length - 1] : sales.map(s => s.date).sort()[0];
   return from ? Math.floor((Date.now() - new Date(from)) / 864e5) : 0;
 }
 function creditList() {
   const q = latin(creditQ);
-  const list = db.customers.filter(c => !q || c.name.includes(q) || (c.phone || '').includes(q)).map(c => ({ c, b: balanceOf(c.id) })).sort((a, b) => b.b - a.b || a.c.name.localeCompare(b.c.name, 'ar'));
+  const list = db.customers.filter(c => finds(q, c.name, c.phone)).map(c => ({ c, b: balanceOf(c.id) })).sort((a, b) => b.b - a.b || a.c.name.localeCompare(b.c.name, 'ar'));
   if (!list.length) return q ? '<p class="muted">مفيش عميل بالاسم ده</p>' : empty('📒', 'لما تبيع آجل لعميل هيظهر هنا بحسابه', 'إضافة عميل', 'newCustomer');
   return `<div class="list">${list.map(({ c, b }) => { const n = b > 0 ? daysOwing(c.id) : 0;
     return `<div class="item" data-cust="${c.id}"><div class="dot">👤</div><div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${n > 0 ? `ما دفعش بقاله ${n} ${n >= 3 && n <= 10 ? 'أيام' : 'يوم'}` : esc(c.phone || '')}</div></div>
-    ${b > 0 ? `<div style="text-align:end"><div class="amt" style="color:var(--warn)">${money(b)}</div>${n >= 30 ? '<span class="pill bad">متأخر</span>' : ''}</div>` : '<span class="pill good">مسدد</span>'}</div>`; }).join('')}</div>`;
+    ${b > 0 ? `<div style="text-align:end"><div class="amt" style="color:var(--warn)">${money(b)}</div>${n >= 30 ? '<span class="pill bad">متأخر</span>' : ''}</div>` : b < 0 ? `<span class="pill good">ليه ${moneyTxt(-b)}</span>` : '<span class="pill good">مسدد</span>'}</div>`; }).join('')}</div>`;
 }
 screens.customers = () => {
   const n = db.customers.filter(c => balanceOf(c.id) > 0).length;
@@ -544,8 +569,8 @@ screens.customer = id => {
   const b = balanceOf(id), rows = statement(id);
   const took = rows.reduce((a, r) => a + r.debit, 0), paid = rows.reduce((a, r) => a + r.credit, 0);
   return `
-  <div class="card" style="text-align:center"><div class="muted">${b > 0 ? 'عليه' : 'الحساب مسدد ✅'}</div>
-    <div class="big" style="font-size:34px;color:${b > 0 ? 'var(--warn)' : 'var(--good)'}">${money(Math.max(0, b))}</div>
+  <div class="card" style="text-align:center"><div class="muted">${b > 0 ? 'عليه' : b < 0 ? 'ليه عندك (دافع زيادة)' : 'الحساب مسدد ✅'}</div>
+    <div class="big" style="font-size:34px;color:${b > 0 ? 'var(--warn)' : 'var(--good)'}">${money(Math.abs(b))}</div>
     <div class="muted">سحب ${moneyTxt(took)} • دفع ${moneyTxt(paid)}</div>
     ${c.phone ? `<div class="muted num" style="margin-top:4px">📞 ${esc(c.phone)}</div>` : ''}</div>
   <div class="grid2 no-print"><button class="btn" data-act="payFor" data-id="${id}" ${b > 0 ? '' : 'disabled'}>💵 دفع جزء / الكل</button>
@@ -563,20 +588,26 @@ screens.customer = id => {
 const waNum = p => { let d = String(p).replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); else if (d.startsWith('0')) d = '20' + d.slice(1); return d; };
 
 // --- Products ---
-let stockTab = 'items';
+let stockTab = 'items', stockQ = '';
+function stockList() {
+  const owner = isOwner(), all = db.products.filter(p => finds(stockQ, p.name, p.code)).sort((a, b) => a.name.localeCompare(b.name, 'ar')), list = all.slice(0, 200);
+  if (!db.products.length) return owner ? empty('📦', 'ضيف أصنافك: الاسم وسعر البيع، والسيريال بيتعمل لوحده أو بسكان', 'إضافة صنف', 'newProduct') : empty('📦', 'لسه مفيش أصناف');
+  if (!list.length) return '<p class="muted">مفيش صنف بالاسم ده</p>';
+  return `<div class="list">${list.map(p => `<div class="item" data-prod="${p.id}"><div class="dot">📦</div>
+    <div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${p.code ? `<span class="num">${esc(p.code)}</span> • ` : ''}بيع ${moneyTxt(p.price)}${owner ? ` • شراء ${moneyTxt(p.cost)}` : ''}</div></div>
+    <div style="text-align:end"><div class="amt num">${fmt(p.qty)}</div><span class="pill ${p.qty <= 0 ? 'bad' : p.qty <= (p.low ?? 3) ? 'warn' : 'good'}">${p.qty <= 0 ? 'خلص' : p.qty <= (p.low ?? 3) ? 'قرب يخلص' : 'متاح'}</span></div></div>`).join('')}</div>${all.length > list.length ? `<p class="muted">وفيه ${all.length - list.length} صنف كمان، دوّر بالاسم</p>` : ''}`;
+}
 screens.products = () => {
   const owner = isOwner(), low = db.products.filter(p => p.qty <= (p.low ?? 3)).length;
   const seg = `<div class="seg"><button data-stock="items" class="${stockTab === 'items' ? 'on' : ''}">📦 الأصناف</button><button data-stock="offers" class="${stockTab === 'offers' ? 'on' : ''}">🎁 العروض</button></div>`;
   if (stockTab === 'offers') return seg + offersList();
-  const list = [...db.products].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  const list = db.products;
   return `${seg}
   ${owner ? `<div class="grid2"><button class="btn" data-act="newProduct">+ صنف جديد</button><button class="btn soft" data-act="restock">🚚 بضاعة وصلت</button></div>` : ''}
   ${owner && list.length ? `<div class="card row"><div class="grow"><b>بضاعة المحل</b><div class="muted">${list.length} صنف${low ? ` • ⚠️ ${low} قرب يخلص` : ''}</div></div>
     <div style="text-align:end"><b>${money(stockValue())}</b><div class="muted">بالبيع ${moneyTxt(stockAtPrice())}</div></div></div>` : ''}
-  <div class="card">${list.length ? `<div class="list">${list.map(p => `<div class="item" data-prod="${p.id}"><div class="dot">📦</div>
-    <div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${p.code ? `<span class="num">${esc(p.code)}</span> • ` : ''}بيع ${moneyTxt(p.price)}${owner ? ` • شراء ${moneyTxt(p.cost)}` : ''}</div></div>
-    <div style="text-align:end"><div class="amt num">${fmt(p.qty)}</div><span class="pill ${p.qty <= 0 ? 'bad' : p.qty <= (p.low ?? 3) ? 'warn' : 'good'}">${p.qty <= 0 ? 'خلص' : p.qty <= (p.low ?? 3) ? 'قرب يخلص' : 'متاح'}</span></div></div>`).join('')}</div>`
-    : owner ? empty('📦', 'ضيف أصنافك: الاسم وسعر البيع، والسيريال بيتعمل لوحده أو بسكان', 'إضافة صنف', 'newProduct') : empty('📦', 'لسه مفيش أصناف')}</div>`;
+  ${list.length > 8 ? `<input class="in" id="stockQ" placeholder="🔍 اسم الصنف أو السيريال" value="${esc(stockQ)}" autocomplete="off">` : ''}
+  <div class="card" id="stockList">${stockList()}</div>`;
 };
 
 // --- Offers ---
@@ -641,9 +672,9 @@ function offerSheet(o) {
     q('#oSave').onclick = () => {
       if (d.value <= 0) return toast(d.kind === 'bundle' ? 'اكتب سعر المجموعة' : 'اكتب قيمة الخصم');
       if (d.kind !== 'bundle' && d.mode === 'pct' && d.value > 100) return toast('النسبة ماتزيدش عن 100٪');
-      if (d.kind === 'item' && !d.pid) return toast('اختار الصنف');
+      if (d.kind === 'item' && !product(d.pid)) return toast('اختار الصنف');
       if (d.kind === 'bundle') {
-        const sum = {}; d.items.forEach(i => { if (i.pid && i.qty > 0) sum[i.pid] = (sum[i.pid] || 0) + i.qty; });
+        const sum = {}; d.items.forEach(i => { if (product(i.pid) && i.qty > 0) sum[i.pid] = (sum[i.pid] || 0) + i.qty; });
         d.items = Object.entries(sum).map(([pid, qty]) => ({ pid, qty }));
         if (!d.items.length) { draw(); return toast('اختار أصناف العرض'); }
         if (d.value >= d.items.reduce((a, i) => a + i.qty * product(i.pid).price, 0)) { draw(); return toast('سعر المجموعة لازم يكون أقل من سعرهم العادي'); }
@@ -831,6 +862,7 @@ function productSheet(p, preset, after) {
     q('#pCode').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); q('#pName').focus(); } };
     q('#pSave').onclick = () => {
       const name = q('#pName').value.trim(); if (!name) return toast('اكتب اسم الصنف');
+      if (num(q('#pPrice').value) <= 0) return toast('اكتب سعر البيع');
       const code = latin(q('#pCode').value) || newSerial(), same = byCode(code);
       if (same && same !== p) return toast(`السيريال ده متسجل على ${same.name}`);
       Object.assign(p, { name, code, cost: num(q('#pCost').value), price: num(q('#pPrice').value), qty: num(q('#pQty').value), low: num(q('#pLow').value) });
@@ -874,7 +906,7 @@ function restockSheet(pid, done = []) {
       const n = num(q('#rQ').value), c = num(q('#rC').value), sell = num(q('#rS').value);
       if (!p) return toast('اختار الصنف أو اعمله سكان'); if (n <= 0) return toast('اكتب الكمية');
       // The cost becomes the average of what was in the shop and what arrived.
-      const old = Math.max(0, p.qty); p.cost = r2((old * p.cost + n * c) / (old + n)); p.qty = r2(p.qty + n); if (sell > 0) p.price = sell;
+      const old = Math.max(0, p.qty); p.cost = p.cost > 0 && c > 0 ? r2((old * p.cost + n * c) / (old + n)) : c || p.cost; p.qty = r2(p.qty + n); if (sell > 0) p.price = sell;
       restockSheet.supplier = q('#rW').value.trim();
       db.purchases.push({ id: uid(), date: new Date().toISOString(), pid: p.id, name: p.name, qty: n, cost: c, supplier: restockSheet.supplier });
       save(); render(); toast(`اتضاف ${fmt(n)} ${p.name} ✅`); again('', [...done, `${p.name} (${fmt(n)})`]);
@@ -899,7 +931,7 @@ function pickCustomerSheet(onPick) {
   const list = [...db.customers].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
   sheet(`<h3>اختار العميل</h3><div class="stack"><input class="in" id="cq" placeholder="🔍 دوّر بالاسم">
     <button class="btn soft" id="cNew">+ عميل جديد</button><div class="list" id="cl"></div></div>`, s => {
-    const draw = q => s.querySelector('#cl').innerHTML = list.filter(c => !q || c.name.includes(q) || (c.phone || '').includes(q))
+    const draw = q => s.querySelector('#cl').innerHTML = list.filter(c => finds(q, c.name, c.phone))
       .map(c => `<div class="item" data-pick="${c.id}"><div class="dot">👤</div><div class="grow"><div class="t">${esc(c.name)}</div>
       <div class="s">${balanceOf(c.id) > 0 ? 'عليه ' + moneyTxt(balanceOf(c.id)) : 'مسدد'}</div></div></div>`).join('') || '<p class="muted">مفيش عملاء</p>';
     draw(''); s.querySelector('#cq').oninput = e => draw(e.target.value.trim());
@@ -924,7 +956,7 @@ function paymentSheet(c) {
       const a = num(s.querySelector('#payA').value); if (a <= 0) return toast('اكتب المبلغ');
       db.payments.push({ id: uid(), customerId: c.id, amount: r2(a), date: new Date().toISOString(), note: s.querySelector('#payN').value.trim(), ...by() });
       save(); closeSheet(); const left = balanceOf(c.id);
-      toast(left > 0 ? `اتسجل ✅ باقي عليه ${moneyTxt(left)}` : 'اتسجل ✅ الحساب اتقفل'); render();
+      toast(left > 0 ? `اتسجل ✅ باقي عليه ${moneyTxt(left)}` : left < 0 ? `اتسجل ✅ وليه عندك ${moneyTxt(-left)}` : 'اتسجل ✅ الحساب اتقفل'); render();
     };
   });
 }
@@ -995,6 +1027,7 @@ function beep(ok = true) {
   try { navigator.vibrate && navigator.vibrate(ok ? 60 : [80, 60, 80]); } catch (e) {}
 }
 let closeScanner = null;
+document.addEventListener('visibilitychange', () => { if (document.hidden && closeScanner) closeScanner(); });
 /** Camera reader. onCode gets the text; with keep it stays open and shows the message onCode returns. */
 async function openScanner(onCode, { keep = false, title = 'سكان' } = {}) {
   if (closeScanner) return;
@@ -1021,13 +1054,15 @@ async function openScanner(onCode, { keep = false, title = 'سكان' } = {}) {
   if (caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   if (caps.torch) { const b = el.querySelector('#scTorch'); let lit = false; b.hidden = false; b.onclick = () => { lit = !lit; track.applyConstraints({ advanced: [{ torch: lit }] }).catch(() => {}); }; }
   const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
-  let last = '', seen = 0;
+  let last = '', seen = 0, maybe = ''; // a bar code counts when two pictures in a row agree
   while (on) {
     if (video.videoWidth) {
       const k = Math.min(1, 1100 / Math.max(video.videoWidth, video.videoHeight)); cv.width = video.videoWidth * k; cv.height = video.videoHeight * k;
       cx.drawImage(video, 0, 0, cv.width, cv.height);
       let hit = '';
-      try { const r = await ZXingWASM.readBarcodes(cx.getImageData(0, 0, cv.width, cv.height), { maxNumberOfSymbols: 1 }); hit = r.length && r[0].isValid !== false ? r[0].text.trim() : ''; }
+      try { const r = await ZXingWASM.readBarcodes(cx.getImageData(0, 0, cv.width, cv.height), { maxNumberOfSymbols: 1, formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128', 'Code39', 'Code93', 'ITF', 'Codabar', 'QRCode', 'DataMatrix'] });
+        const c = r.find(x => x.isValid !== false && x.text.trim()), t = c ? c.text.trim() : '';
+        hit = t && (t === maybe || /QR|Matrix/i.test(String(c.format))) ? t : ''; maybe = t; }
       catch (e) { msg('قارئ الأكواد مش شغال على الجهاز ده'); return; }
       if (!on) return;
       if (hit) {
@@ -1041,7 +1076,7 @@ async function openScanner(onCode, { keep = false, title = 'سكان' } = {}) {
 }
 /** Something scanned or typed while selling: a product, an offer or an invoice. Returns text to show, or false if unknown. */
 function handleCode(raw, quiet) {
-  const code = latin(raw); cart = cart || newCart();
+  const code = latin(raw); cart = cart || reopenCart() || newCart();
   const o = code.startsWith('CPO:') ? db.offers.find(x => x.code === code.slice(4)) : db.offers.find(x => x.code === code.toUpperCase());
   if (o) return applyOffer(o, quiet) ? `🎁 ${o.name}` : 'العرض ده مش شغال';
   if (code.startsWith('CPI:')) { const s = db.sales.find(x => x.id === code.slice(4)); if (s) { if (closeScanner) closeScanner(); saleSheet(s.id); return `فاتورة #${s.no}`; } return false; }
@@ -1105,7 +1140,7 @@ async function statementCard(c) {
   if (all.length > rows.length) y = p.row('رصيد سابق', moneyTxt(all[all.length - rows.length - 1].bal), y, 24);
   for (const r of rows) { y = p.row(r.t, `${r.credit ? '-' : '+'} ${fmt(r.credit || r.debit)}`, y, 25, true); y = p.row(fdate(r.date), `الرصيد ${fmt(r.bal)}`, y - 2, 20) + 6; }
   y = p.line(y - 12); y = p.row('سحب', moneyTxt(all.reduce((a, r) => a + r.debit, 0)), y, 24); y = p.row('دفع', moneyTxt(all.reduce((a, r) => a + r.credit, 0)), y, 24);
-  y = p.row('الباقي عليه', moneyTxt(Math.max(0, balanceOf(c.id))), y + 10, 34, true);
+  const b = balanceOf(c.id); y = p.row(b < 0 ? 'ليه عندنا' : 'الباقي عليه', moneyTxt(Math.abs(b)), y + 10, 34, true);
   return p.crop(y);
 }
 async function offerCard(o) {
@@ -1208,7 +1243,7 @@ function restore(file) {
   const rd = new FileReader();
   rd.onload = () => {
     try { const d = JSON.parse(rd.result); const nd = d.db || d; if (nd.v !== 1 || !Array.isArray(nd.products)) throw 0;
-      ask('ترجيع النسخة؟', 'البيانات الحالية على الجهاز ده هتتبدل بالنسخة دي', 'رجّع', () => { db = Object.assign(blank(), nd); cart = null; setMe(null); save(); go('sell'); render(); toast('رجعت البيانات ✅'); }, false);
+      ask('ترجيع النسخة؟', 'البيانات الحالية على الجهاز ده هتتبدل بالنسخة دي', 'رجّع', () => { db = Object.assign(blank(), nd); cart = null; keepCart(); setMe(null); save(); go('sell'); render(); toast('رجعت البيانات ✅'); }, false);
     } catch (e) { toast('الملف ده مش نسخة من ClientPro'); }
   };
   rd.readAsText(file);
@@ -1252,7 +1287,7 @@ function render() {
   $('#title').textContent = TITLES[route](arg);
   const tab = route === 'customer' ? 'customers' : route === 'reports' ? 'more' : route;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.go === tab));
-  if (route === 'sell') drawSums();
+  if (route === 'sell') { drawSums(); keepCart(); }
 }
 window.addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); });
 
@@ -1266,10 +1301,10 @@ document.addEventListener('click', e => {
   if (d.offer) return offerView(offer(d.offer));
   if (d.dropoffer) { cart.offers = cart.offers.filter(x => x.id !== d.dropoffer); return render(); }
   if (d.user && isOwner()) return userSheet(db.users.find(u => u.id === d.user));
-  if (d.go) { if (d.go === 'products') stockTab = 'items'; if (d.go === 'customers') creditQ = ''; return go(d.go); }
+  if (d.go) { if (d.go === 'products') { stockTab = 'items'; stockQ = ''; } if (d.go === 'customers') creditQ = ''; return go(d.go); }
   if (d.add) return addToCart(product(d.add));
   if (d.plus) { cart.lines[+d.plus].qty++; return render(); }
-  if (d.minus) { const l = cart.lines[+d.minus]; if (l.qty > 1) l.qty--; else cart.lines.splice(+d.minus, 1); return render(); }
+  if (d.minus) { const l = cart.lines[+d.minus]; if (l.qty > 1) l.qty = r2(l.qty - 1); else cart.lines.splice(+d.minus, 1); return render(); }
   if (d.type) { cart.type = d.type; return render(); }
   if (d.disc) { cart.discMode = d.disc; cart.discInput = 0; return render(); }
   if (d.pct) { cart.discMode = 'pct'; cart.discInput = +d.pct; return render(); }
@@ -1303,19 +1338,22 @@ document.addEventListener('click', e => {
     saveSettings: () => { db.settings.name = $('#setName').value.trim(); db.settings.phone = $('#setPhone').value.trim(); db.settings.currency = $('#setCur').value.trim() || 'ج.م'; save(); toast('اتحفظ ✅'); render(); },
     openBackups: () => desktop.openBackups(),
     restore: () => $('#restoreFile').click(),
-    wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { db = blank(); cart = null; setMe(null); save(); go('sell'); render(); }),
+    wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { db = blank(); cart = null; keepCart(); setMe(null); save(); go('sell'); render(); }),
   };
   const ownerOnly = ['newProduct', 'restock', 'expense', 'backup', 'restore', 'wipe', 'demo', 'saveName', 'saveSettings', 'delCustomer', 'newOffer', 'newUser', 'usersOff', 'pdf', 'print', 'openBackups'];
   if (d.act && acts[d.act] && (isOwner() || !ownerOnly.includes(d.act))) acts[d.act]();
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { cart.q = e.target.value; $('#prodGrid').innerHTML = prodGrid(); }
+  if (e.target.id === 'stockQ') { stockQ = e.target.value; $('#stockList').innerHTML = stockList(); }
   if (e.target.id === 'creditQ') { creditQ = e.target.value; $('#creditList').innerHTML = creditList(); }
+  if (e.target.dataset.qty) { const i = +e.target.dataset.qty, l = cart.lines[i], q = num(e.target.value); if (l && q > 0) { l.qty = r2(q); $('#lt' + i).textContent = fmt(l.qty * l.price); drawSums(); } }
   if (e.target.id === 'disc') { cart.discInput = num(e.target.value); drawSums(); }
   if (e.target.id === 'paid') { cart.paid = num(e.target.value); drawSums(); }
 });
 document.addEventListener('change', e => {
-  if (e.target.dataset.qty) { const l = cart.lines[+e.target.dataset.qty], q = num(e.target.value); if (l && q > 0) l.qty = r2(q); return render(); } if (e.target.id === 'restoreFile' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
+  if (e.target.dataset.qty) { const l = cart.lines[+e.target.dataset.qty]; if (l) e.target.value = l.qty; }
+  if (e.target.id === 'restoreFile' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
 let typed = '', typedAt = 0;
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return closeScanner ? closeScanner() : closeSheet();
@@ -1325,7 +1363,7 @@ document.addEventListener('keydown', e => {
   // Hand-held barcode readers type the code and press Enter.
   if (e.key === 'Enter' && e.target.id === 'q' && cart.q.trim()) {
     e.preventDefault(); const q = cart.q.trim(); cart.q = '';
-    if (handleCode(q) === false) { const p = db.products.find(x => x.name.includes(q)); if (!p) { render(); return unknownCode(latin(q)); } addToCart(p); }
+    if (handleCode(q) === false) { const p = db.products.find(x => finds(q, x.name)); if (!p) { render(); return unknownCode(latin(q)); } addToCart(p); }
     return $('#q') && $('#q').focus();
   }
   // ...and they work even when no box is selected, because they type faster than a person.
@@ -1342,7 +1380,7 @@ window.clientproBack = () => {
   if (!locked() && location.hash && location.hash !== '#sell') { go('sell'); return true; }
   return false;
 };
-$('#whoBtn').onclick = () => { const leave = () => { setMe(null); cart = null; closeSheet(); render(); }; cart && cart.lines.length ? ask('تبديل البائع؟', 'الفاتورة المفتوحة هتتلغي', 'بدّل', leave, false) : leave(); };
+$('#whoBtn').onclick = () => { const leave = () => { cart = null; keepCart(); setMe(null); closeSheet(); render(); }; cart && cart.lines.length ? ask('تبديل البائع؟', 'الفاتورة المفتوحة هتتلغي', 'بدّل', leave, false) : leave(); };
 $('#settingsBtn').onclick = () => go('settings');
 
 // Home-screen icon drawn at runtime (no image files needed).

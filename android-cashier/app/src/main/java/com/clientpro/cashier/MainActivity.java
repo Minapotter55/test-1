@@ -2,6 +2,7 @@ package com.clientpro.cashier;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -13,6 +14,7 @@ import android.util.Base64;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -57,6 +59,25 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
         web.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    /** Very old phones' built-in browser can't run the app; say what to do instead of a blank screen. */
+    private void checkPageWorks() {
+        web.evaluateJavascript("typeof window.clientproBack === 'function'", ok -> {
+            if ("true".equals(ok) || isFinishing()) return;
+            new AlertDialog.Builder(this)
+                    .setMessage("محتاج تحدّث \"Android System WebView\" من متجر Play عشان التطبيق يشتغل")
+                    .setCancelable(false)
+                    .setPositiveButton("حدّث", (d, w) -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.webview")));
+                        } catch (ActivityNotFoundException e) {
+                            Log.w("ClientPro", "No browser or Play store");
+                        }
+                        finish();
+                    })
+                    .show();
+        });
     }
 
     @Override
@@ -115,6 +136,19 @@ public class MainActivity extends Activity {
             } catch (IOException e) {
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
             }
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            checkPageWorks();
+        }
+
+        /** The phone ran out of memory for the page: start it again. Saved data and the open invoice come back. */
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            Log.e("ClientPro", "Page process ended, crashed=" + detail.didCrash());
+            recreate();
+            return true;
         }
 
         /** Links such as WhatsApp open outside; nothing from the internet loads in the app. */
