@@ -266,6 +266,12 @@ body.locked nav.tabs, body.locked header.top { display: none; }
   .tbl th, .tbl td { border-bottom: 1px solid #ccc; white-space: normal; }
   .wrap { max-width: none; padding: 0; }
 }
+.entry{display:grid;grid-template-columns:1fr 1fr;min-height:85vh;background:white;border-radius:20px;overflow:hidden}
+.entry form{color:#104641;margin:auto;width:min(90%,400px);text-align:center}.entry .f{text-align:right}
+.shop{background:#064540;color:white;display:grid;place-content:center;justify-items:center;font-size:22px}
+.windows .sell .pr{background:#ffe1a2;color:#48300c;border-radius:8px;padding:2px 8px}
+.entry .btn.good,.windows .btn.good{background:#086c62}.windows .sell .btn{min-height:44px}
+@media(max-width:800px){.entry{display:flex;flex-direction:column-reverse;min-height:auto;padding:0 0 24px}.entry form{margin:18px auto 0}.entry .shop{padding:10px}.shop svg{width:112px}.entry h1,.entry h2{margin:0}.entry input{font-size:16px}.entry .btn{min-height:48px}}
 </style>
 </head>
 <body>
@@ -298,6 +304,179 @@ const desktop = window.clientproDesktop;
 // Set by the Android app (android-cashier); undefined elsewhere.
 const android = window.ClientProAndroid;
 let db = load();
+// Windows additions use optional v1 fields. Existing PINs remain usable until a password is set.
+const supervises=()=>isOwner()||me?.role==='manager';
+const boxBy=code=>codeKey(code)&&db.products.find(p=>p.boxCode&&codeKey(p.boxCode)===codeKey(code));
+const unitPrice=p=>cart?.bulk&&p.wholesale?p.wholesale:p.price;
+const held=()=>(db.holds||[]).filter(h=>isOwner()||h.user===me?.id);
+const inCartQty=p=>cart.lines.reduce((n,l)=>n+(l.pid===p.id?l.qty:l.stockId===p.id?l.qty*l.pack:0),0);
+const button=(action,label)=>`<button class="btn soft" type="button" data-win="${action}">${label}</button>`;
+let devices=desktop?.prefs()||{};
+let guest=false;
+try{guest=localStorage.getItem('clientpro-guest')==='1'}catch{}
+function loginView(){
+ return `<div class="entry"><form id="entryForm" class="stack">
+ ${db.settings.logo?`<img width="86" style="margin:auto;border-radius:18px" src="${esc(db.settings.logo)}">`:''}
+ <h1>${esc(db.settings.name||'ClientPro')}</h1><h2>${db.users.length?'تسجيل الدخول':'أهلاً بيك'}</h2>
+ ${!db.users.length?'<button class="btn good" type="button" data-win="guest">ابدأ على طول</button>'+button('setup','اعمل حساب بكلمة سر')+'<p class="muted">تقدر تعمل الحساب بعدين من الإعدادات.</p>':`
+ <div class="chips" style="justify-content:center">${db.users.map(u=>`<button class="chip" type="button" data-who="${esc(u.name)}">${esc(u.name)}</button>`).join('')}</div>
+ <label class="f">اسم المستخدم<input required class="in" name="username" autocomplete="username" value="${db.users.length===1?esc(db.users[0].name):''}"></label>
+ <label class="f">كلمة السر<input required class="in" type="password" name="password" maxlength="128" autocomplete="current-password"></label>
+ <button type="submit" class="btn good">دخول</button>${button('forgot','نسيت كلمة السر')}`}</form>
+ <div class="shop"><svg viewBox="0 0 300 210" width="80%" aria-hidden="true"><circle cx="220" cy="45" r="34" fill="#ffb943"/><path fill="#fff7e6" d="M44 85H256V189H44Z"/><path fill="#0b7169" d="M60 115H171V164H60ZM187 115H240V189H187Z"/><path fill="#ffb943" d="M44 65H256L277 105H23Z"/><path fill="#fff7e6" d="M65 65H94L83 105H47ZM130 65H165V105H127ZM201 65H229L247 105H211Z"/></svg><b>البيع متاح بدون إنترنت</b></div></div>`;
+}
+async function portableHash(value,salt){
+ const bytes=new TextEncoder();
+ const key=await crypto.subtle.importKey('raw',bytes.encode(value),'PBKDF2',false,['deriveBits']);
+ salt=salt||Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:bytes.encode(salt),iterations:600000,hash:'SHA-256'},key,256);
+ return ['pbkdf2',salt,btoa(String.fromCharCode(...new Uint8Array(bits)))].join(':');
+}
+/** A PIN from an older version keeps working until the person gets a new secret. */
+async function accepts(u,pass){
+ if(!u.password)return !!u.pin&&pinHash(u.id,latin(pass))===u.pin;
+ return await portableHash(u.passIsPin?latin(pass):pass,u.password.split(':')[1])===u.password;
+}
+/** The same secret typed with Arabic or English digits is the same secret. */
+async function setSecret(u,secret){
+ const digitsOnly=/^\d+$/.test(latin(secret)),value=digitsOnly?latin(secret):secret;
+ if(crypto.subtle){u.password=await portableHash(value);u.passIsPin=digitsOnly;delete u.pin}
+ else{u.pin=pinHash(u.id,value);delete u.password;delete u.passIsPin}
+}
+let checkingLogin=false;
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='entryForm')return;e.preventDefault();if(!db.users.length)return;
+ if(Date.now()<waitTill)return toast('استنى شوية قبل المحاولة التالية');
+ const fields=new FormData(e.target),pass=fields.get('password'),name=fields.get('username').trim();
+ if(checkingLogin||!locked())return;
+ checkingLogin=true;
+ try{
+  const matches=[];
+  for(const u of db.users.filter(u=>norm(u.name)===norm(name)))if(await accepts(u,pass))matches.push(u);
+  if(!e.target.isConnected||!locked())return;
+  if(matches.length!==1){if(++badPins>=5){waitTill=Date.now()+30000;badPins=0}e.target.password.value='';beep(false);return toast('الاسم أو كلمة السر غلط')}
+  badPins=0;setMe(matches[0]);cart=null;jump('home');
+ }catch{toast('تعذر التحقق من كلمة المرور')}finally{checkingLogin=false}
+});
+function holdNow(){
+ if(!cart?.lines.length)return toast('الفاتورة فاضية');
+ (db.holds??=[]).push({id:uid(),user:me?.id||'',date:new Date().toISOString(),cart});
+ db.draftRevision=uid();db.resumed=null;save();cart=newCart();render();
+}
+function showHolds(){
+ if(cart?.lines.length)return toast('علّق الفاتورة الحالية الأول');
+ sheet('<h3>الفواتير المعلقة</h3><div class="stack">'+(held().map(h=>`<button class="btn soft" data-resume="${h.id}">${fdate(h.date)} · ${esc(h.cart.lines[0]?.name||'')} · ${h.cart.lines.length} صنف</button>`).join('')||'مفيش فواتير معلقة')+'<button class="btn" data-close>رجوع</button></div>',s=>{
+  s.querySelectorAll('[data-resume]').forEach(b=>b.onclick=()=>{
+   const h=held().find(x=>x.id===b.dataset.resume);
+   const gone=h.cart.lines.filter(l=>(l.stockId||l.pid)&&!product(l.stockId||l.pid));
+   if(gone.length){h.cart.lines=h.cart.lines.filter(l=>!gone.includes(l));toast('اتشال من الفاتورة: '+gone.map(l=>l.name).join('، '))}
+   cart=Object.assign(newCart(),h.cart);if(!customer(cart.customerId)){cart.customerId='';cart.type='cash'}cart.offers=cart.offers.filter(x=>offer(x.id)&&offerLive(offer(x.id)));
+   db.holds=db.holds.filter(x=>x!==h);db.draftRevision=uid();db.resumed={user:me?.id||'',cart:structuredClone(cart),seq:db.seq};
+   save();closeSheet();render();
+  });
+ });
+}
+function countStock(){
+ const counted=new Map();
+ sheet(`<div class="stack"><h3>جرد المخزن</h3><div class="find"><input class="in" id="scanCount" list="countNames" placeholder="الباركود أو اسم الصنف" autocomplete="off"><button class="btn soft scan-btn" id="countCam" type="button" aria-label="سكان">📷</button></div><datalist id="countNames">${db.products.slice(0,2000).map(p=>`<option value="${esc(p.name)}">`).join('')}</datalist><input class="in" id="realQty" placeholder="الكمية الفعلية" inputmode="decimal"><button class="btn soft" id="stage">راجع الفرق</button><div id="diff"></div><button class="btn good" id="applyCount">تطبيق الجرد</button><button class="btn ghost" data-close>إلغاء</button></div>`,s=>{
+  const code=$('#scanCount'),qty=$('#realQty');
+  code.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();qty.focus()}};
+  $('#countCam').onclick=()=>openScanner(c=>{code.value=c;qty.focus()},{title:'سكان صنف للجرد'});
+  qty.onkeydown=e=>{if(e.key==='Enter')$('#stage').click()};
+  $('#stage').onclick=()=>{
+   const box=boxBy(code.value),p=box||byCode(code.value)||db.products.find(x=>norm(x.name)===norm(code.value));
+   if(!p)return toast('الصنف ده مش متسجل');
+   if(!validNumber(qty.value)||(box&&!Number.isInteger(num(qty.value))))return toast('اكتب الكمية صح');
+   counted.set(p,r2(num(qty.value)*(box?box.pack:1)));
+   $('#diff').innerHTML=Array.from(counted,([x,n])=>`<p>${esc(x.name)} · مسجل ${fmt(x.qty)} · فعلي ${fmt(n)} · الفرق ${fmt(n-x.qty)}</p>`).join('');
+   qty.value=code.value='';code.focus();
+  };
+  $('#applyCount').onclick=()=>{
+   if(!counted.size)return toast('راجع الأصناف الأول');
+   const items=Array.from(counted,([p,qty])=>({pid:p.id,before:p.qty,qty}));
+   (db.counts??=[]).push({id:uid(),date:new Date().toISOString(),items,...by()});
+   counted.forEach((n,p)=>p.qty=n);save();closeSheet();render();toast('اتسجل الجرد');
+  };
+ });
+}
+const validNumber=v=>/^(?:\d+|\d{1,3}(?:[,٬]\d{3})+)(?:[.٫]\d+)?$/.test(digits(v).trim());
+function parseRows(rows,goods){
+ const required=goods?['الاسم','الباركود','الشراء','البيع','الكمية']:['الاسم','الهاتف','الرصيد'];
+ if(!rows?.length||required.some((h,i)=>rows[0][i]!==h))throw Error(required.join(' | '));
+ const seen=new Set(),errors=[],records=[];
+ rows.slice(1).forEach((row,i)=>{
+  const [name,code]=row,key=goods?codeKey(code)||'name:'+norm(name):norm(name);
+  const invalid=!name||!key||seen.has(key)||(goods?(byCode(code)||boxBy(code)||(!latin(code)&&db.products.some(p=>norm(p.name)===norm(name)))||num(row[3])<=0):db.customers.some(c=>norm(c.name)===norm(name)))||required.slice(2).some((_,k)=>!validNumber(row[k+2]||''));
+  if(invalid)errors.push(`سطر ${i+2}: ${name||'من غير اسم'} — متكرر أو فيه رقم ناقص`);
+  else records.push(row);
+  seen.add(key);
+ });
+ return {errors,records};
+}
+async function importRows(goods){
+ const rows=await desktop.device('read');if(!rows)return;
+ let result;try{result=parseRows(rows,goods)}catch(e){return toast('العناوين المطلوبة '+e.message)}
+ const {records,errors}=result;
+ sheet(`<h3>معاينة · ${records.length} صحيح · ${errors.length} خطأ</h3><div style="max-height:45vh;overflow:auto"><p style="color:var(--bad)">${errors.map(esc).join('<br>')}</p>${records.map(r=>esc(r.join(' | '))).join('<br>')}</div><button class="btn" id="importOK" ${records.length?'':'disabled'}>${errors.length?`احفظ الـ ${records.length} الصح بس`:'حفظ'}</button><button class="btn ghost" data-close>إلغاء</button>`,()=>{
+  $('#importOK').onclick=()=>{
+   for(const [name,code,cost,price,qty] of records){
+    const id=uid();
+    if(goods)db.products.push({id,name,code:latin(code)||newSerial(),cost:num(cost),price:num(price),qty:num(qty),low:3});
+    else{db.customers.push({id,name,phone:code});if(num(cost))db.payments.push({id:uid(),customerId:id,old:true,note:'رصيد افتتاحي',amount:-num(cost),date:new Date().toISOString(),...by()})}
+   }
+   save();closeSheet();render();toast('اتحفظت البيانات');
+  };
+ });
+}
+async function deviceSettings(){
+ const list=await desktop.device('printers');let folder=devices.folder||'';
+ sheet(`<div class="stack"><h3>الطابعات والنسخ</h3>${[['receipt','الإيصال'],['label','الملصقات'],['a4','تقارير A4']].map(([k,title])=>`<label class="f">${title}<select class="in" id="${k}"><option value="">اختيار وقت الطباعة</option>${[...new Set([...list,devices[k]].filter(Boolean))].map(n=>`<option ${devices[k]===n?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`).join('')}
+ <select id="paper" class="in"><option>80</option><option ${devices.paper==='58'?'selected':''}>58</option></select>
+ <label><input type="checkbox" id="auto" ${devices.auto?'checked':''}> طباعة عند البيع</label>
+ <label><input type="checkbox" id="pulse" ${devices.pulse?'checked':''}> فتح الدرج مع البيع الكاش</label>
+ <button class="btn soft" id="folder">اختيار فولدر أو فلاشة</button><span id="path">${esc(folder)}</span>
+ <button class="btn" id="configure">حفظ</button><button class="btn ghost" data-close>رجوع</button></div>`,()=>{
+  $('#folder').onclick=async()=>{folder=await desktop.device('folder')||folder;$('#path').textContent=folder};
+  $('#configure').onclick=async()=>{
+   const cfg={folder,auto:$('#auto').checked,pulse:$('#pulse').checked};
+   for(const k of ['paper','receipt','label','a4'])cfg[k]=$('#'+k).value;
+   if((cfg.auto||cfg.pulse)&&!cfg.receipt)return toast('اختار طابعة الإيصال');
+   try{await desktop.device('configure',cfg);devices=cfg;closeSheet()}catch{toast('راجع الفولدر وصلاحياته')}
+  };
+ });
+}
+async function winAction(a){
+ if(!db.users.length&&a==='guest'){
+   guest=true;try{localStorage.setItem('clientpro-guest','1')}catch{}
+   render();return;
+ }
+ if(!db.users.length&&a==='setup')return userSheet();
+ if(a==='forgot'&&locked()){const u=db.users.find(u=>u.role==='owner');if(!u)return toast('حساب صاحب المحل مش موجود');recoverSheet(u);return}
+ if(locked())return;
+ if(a==='hold')holdNow();
+ if(a==='list')showHolds();
+ if(a==='focus')$('#q')?.focus();
+ if(a==='price'){cart.bulk=!cart.bulk;for(const l of cart.lines)if(l.pid)l.price=unitPrice(product(l.pid));render()}
+ if(a==='count'&&supervises())countStock();
+ if(a==='report'&&supervises())go('reports');
+ if(a==='excel'&&supervises()){
+  const rows=[[repTitle(),period(rep.period)[2]]];
+  for(const row of view.querySelectorAll('.stat,tr'))rows.push(Array.from(row.children,x=>{const v=x.innerText.trim(),n=digits(v).replace(db.settings.currency,'').replace(/[\s,٬\u200e\u200f]/g,'').replace('٫','.').replace('−','-');return /^-?\d+(\.\d+)?$/.test(n)&&n.length<12?+n:v}));
+  if(rows.length===1)rows.push([view.innerText]);
+  if(await desktop.device('excel',rows))toast('اتحفظ التقرير');
+ }
+ if(!isOwner())return;
+ if(a==='logo')pickPhoto(data=>{db.settings.logo=data;save();render()});
+ if(a==='devices')await deviceSettings();
+ if(a==='goods'||a==='people')await importRows(a==='goods');
+}
+{
+ if(desktop)document.body.classList.add('windows');
+ let warned=0;desktop?.onError(()=>{if(Date.now()-warned<18e5)return;warned=Date.now();toast('بياناتك محفوظة على الجهاز، بس نسخة الفلاشة ما اتعملتش. اتأكد إنها متوصلة')});
+ document.addEventListener('click',e=>{const who=e.target.closest('[data-who]');if(who){const f=$('#entryForm');f.username.value=who.dataset.who;f.password.value='';return f.password.focus()}
+  const a=e.target.closest('[data-win]')?.dataset.win;if(a)winAction(a).catch(()=>toast('تعذر التنفيذ. راجع الملف أو الجهاز'))});
+}
+
 
 function load() {
   if (desktop || android) { try { const d = JSON.parse((desktop || android).load()); if (d && d.v === 1) return Object.assign(blank(), d); } catch (e) {} }
@@ -308,7 +487,10 @@ function save() {
   balances = null;
   const json = JSON.stringify(db);
   const full = () => toast('مش قادر يحفظ على الجهاز. اتأكد إن فيه مساحة فاضية.');
-  if (desktop) { desktop.save(json).then(ok => { if (!ok) full(); }); return; }
+  if (desktop) { if(!desktop.save(json)){
+    db=load(); balances=null;setMe(db.users.find(u=>u.id===me?.id)||null);
+    closeSheet();render();full();throw Error('Save failed');
+  }return; }
   if (android) { if (!android.save(json)) full(); return; }
   try { localStorage.setItem(KEY, json); }
   catch (e) { toast('آخر حاجة ما اتحفظتش! خد نسخة احتياطية دلوقتي، واقفل الوضع الخاص (Private) لو شغال.'); }
@@ -341,19 +523,21 @@ const latin = v => digits(v).trim();
 // Scanners report a UPC code with or without its leading zero; treat both as the same.
 const codeKey = v => latin(v).replace(/^0+(?=\d)/, '').toLowerCase();
 const byCode = v => { const k = codeKey(v); return k ? db.products.find(p => codeKey(p.code) === k) : undefined; };
-function newSerial() { let n = 20000001; const used = new Set(db.products.map(p => codeKey(p.code))); while (used.has(String(n))) n++; return String(n); }
+function newSerial() { let n = 20000001; const used = new Set(db.products.flatMap(p => [codeKey(p.code),codeKey(p.boxCode||"")])); while (used.has(String(n))) n++; return String(n); }
 
 // ---------- Sellers ----------
 // With no users everything is open, as for a one-person shop.
 let me = null;
-try { me = db.users.find(u => u.id === sessionStorage.getItem('clientpro-me')) || null; } catch (e) {}
+
 const isOwner = () => !db.users.length || (me && me.role === 'owner');
-const canDiscount = () => isOwner() || (me && me.disc);
-const locked = () => db.users.length > 0 && !me;
+const canDiscount = () => supervises() || (me && me.disc);
+// The welcome screen shows once, on a new install; a shop that already has data goes straight in.
+const locked = () => db.users.length ? !me : !guest && !db.products.length && !db.sales.length && !db.customers.length;
 const by = () => (me ? { userId: me.id, user: me.name } : {});
 // Keeps staff out of each other's accounts; it is not encryption of the data.
 function pinHash(salt, pin) { let h = 2166136261; for (const ch of salt + ':' + pin) for (let i = 0; i < 64; i++) h = Math.imul(h ^ ch.charCodeAt(0) ^ i, 16777619) >>> 0; return h.toString(36); }
 function setMe(u) { me = u; try { u ? sessionStorage.setItem('clientpro-me', u.id) : sessionStorage.removeItem('clientpro-me'); } catch (e) {} }
+try { me = db.users.find(u => u.id === sessionStorage.getItem('clientpro-me')) || null; } catch (e) {}
 const subtotal = s => s.items.reduce((a, i) => a + i.qty * i.price, 0);
 const saleTotal = s => r2(Math.max(0, subtotal(s) - (s.discount || 0)));
 const saleCost = s => s.items.reduce((a, i) => a + i.qty * (i.cost || 0), 0);
@@ -544,11 +728,15 @@ const ava = (p, cls = 'ava') => { if (photos[p.id]) return `<img class="${cls}" 
 let cart = null;
 const newCart = (type = 'cash') => ({ lines: [], type, customerId: '', discMode: 'amount', discInput: 0, discOpen: false, paid: 0, q: '', offers: [] });
 const CART = 'clientpro-cart';
-function keepCart() { try { cart && cart.lines.length ? localStorage.setItem(CART, JSON.stringify({ user: me ? me.id : '', cart })) : localStorage.removeItem(CART); } catch (e) {} }
+function keepCart() {
+ if(!cart?.lines.length&&db.resumed){db.resumed=null;save()}
+ try { cart && cart.lines.length ? localStorage.setItem(CART, JSON.stringify({ revision:db.draftRevision,seq:db.seq,user: me ? me.id : '', cart })) : localStorage.removeItem(CART); } catch (e) { toast("تعذر حفظ الفاتورة المفتوحة") } }
 function reopenCart() {
   try {
-    const d = JSON.parse(localStorage.getItem(CART)); if (!d || d.user !== (me ? me.id : '')) return null;
-    const c = Object.assign(newCart(), d.cart); c.q = ''; c.lines = c.lines.filter(l => !l.pid || product(l.pid)); c.offers = c.offers.filter(x => offer(x.id) && offerLive(offer(x.id))); if (!customer(c.customerId)) c.customerId = '';
+    let d = JSON.parse(localStorage.getItem(CART));
+    if((!d||d.revision!==db.draftRevision||d.seq&&d.seq!==db.seq))d=db.resumed?.seq===db.seq?db.resumed:null;
+    if (!d || d.user !== (me ? me.id : '')) return null;
+    const c = Object.assign(newCart(), d.cart); c.q = ''; c.lines = c.lines.filter(l => !(l.stockId || l.pid) || product(l.stockId || l.pid)); c.offers = c.offers.filter(x => offer(x.id) && offerLive(offer(x.id))); if (!customer(c.customerId)) c.customerId = '';
     return c.lines.length ? c : null;
   } catch (e) { return null; }
 }
@@ -591,6 +779,7 @@ screens.sell = () => {
   <div class="find"><input class="in" id="q" placeholder="🔍 اسم الصنف أو السيريال" value="${esc(cart.q)}" autocomplete="off">
     <button class="btn scan-btn" data-act="scan" aria-label="سكان باركود أو QR" title="سكان باركود أو QR">📷</button></div>
   <div class="keys"><kbd>Enter</kbd> يضيف الصنف (أو قارئ الباركود) &nbsp; <kbd>F2</kbd> بيع جديد &nbsp; <kbd>F9</kbd> إتمام البيع</div>
+  ${sellBar()}
   <div id="prodGrid">${prodGrid()}</div></div>
   <div class="sell-side">${cart.lines.length ? `<div class="card cart">
     ${cart.lines.map((l, i) => `<div class="cart-line"><div><b>${esc(l.name)}</b><div class="muted">${money(l.price)}</div></div>
@@ -602,22 +791,29 @@ screens.sell = () => {
         <div class="seg" style="width:120px"><button data-disc="amount" class="${cart.discMode === 'amount' ? 'on' : ''}">جنيه</button><button data-disc="pct" class="${cart.discMode === 'pct' ? 'on' : ''}">٪</button></div></div>
       <div class="chips">${[5, 10, 15, 20].map(p => `<button class="chip" data-pct="${p}">${p}٪</button>`).join('')}<button class="chip" data-pct="0">بدون خصم</button></div></div>` : ''}
     <div id="sums"></div>
+    ${credit?'':`<div class="row" style="margin-top:8px"><input id="tender" class="in grow" inputmode="decimal" placeholder="الزبون دفع كام؟" aria-label="الزبون دفع كام" value="${esc(cart.tender||'')}"><b id="change" style="min-width:110px;text-align:end"></b></div>`}
   </div>
   <div class="paybar"><div class="inner"><div class="sum"><span class="muted" id="pieces"></span><span class="big" id="payTotal">${money(cartTotal())}</span></div>
     <div class="pay2"><button class="btn good" data-act="finish">💵 بيع كاش</button><button class="btn warn" data-act="finishCredit">📒 آجل</button></div></div></div>
   <div class="spacer" style="height:150px"></div>` : `<div class="card keys" style="text-align:center;padding:40px 16px">🛒<br>دوس على صنف أو اعمل سكان عشان يتضاف</div>`}</div></div>`;
 };
+/** Wholesale, hold and held invoices: each one shows only when there's a use for it. */
+function sellBar() {
+  const key = k => desktop ? ` <kbd>${k}</kbd>` : '', n = held().length, chip = (a, label, on) => `<button class="chip ${on ? 'on' : ''}" type="button" data-win="${a}">${label}</button>`;
+  const bar = (cart.bulk || db.products.some(p => p.wholesale) ? chip('price', cart.bulk ? '✓ سعر الجملة' : 'سعر الجملة', cart.bulk) : '') + (cart.lines.length ? chip('hold', 'علّق الفاتورة' + key('F4')) : '') + (n ? chip('list', `المعلقة (${n})` + key('F5')) : '');
+  return bar ? `<div class="chips">${bar}</div>` : '';
+}
 function prodGrid() {
-  const inCart = {}; cart.lines.forEach(l => { if (l.pid) inCart[l.pid] = l.qty; });
+  const inCart = {}; cart.lines.forEach(l => { const id = l.stockId || l.pid; if (id) inCart[id] = r2((inCart[id] || 0) + l.qty * (l.pack || 1)); });
   // Best sellers of the last month come first.
   const sold = {}, since = new Date(Date.now() - 30 * 864e5).toISOString();
-  db.sales.forEach(s => { if (s.date > since) s.items.forEach(i => { sold[i.pid] = (sold[i.pid] || 0) + 1; }); });
+  db.sales.forEach(s => { if (s.date > since) s.items.forEach(i => { const id = i.stockId || i.pid; sold[id] = (sold[id] || 0) + 1; }); });
   const q = cart.q.trim();
-  const prods = db.products.filter(p => finds(q, p.name, p.code)).sort((a, b) => (sold[b.id] || 0) - (sold[a.id] || 0) || a.name.localeCompare(b.name, 'ar'));
+  const prods = db.products.filter(p => finds(q, p.name, p.code, p.boxCode || '')).sort((a, b) => (sold[b.id] || 0) - (sold[a.id] || 0) || a.name.localeCompare(b.name, 'ar'));
   if (!db.products.length) return isOwner() ? empty('📦', 'ضيف أول صنف، وبعد كده البيع بضغطة أو بسكان', 'إضافة صنف', 'newProduct') : empty('📦', 'صاحب المحل لسه ما ضافش أصناف');
   const more = prods.length - 60;
   return `<div class="products">${prods.slice(0, 60).map(p => `<button class="prod ${p.qty <= 0 ? 'out' : ''}" data-add="${p.id}">
-    ${inCart[p.id] ? `<i class="n" style="font-style:normal">${fmt(inCart[p.id])}</i>` : ''}${ava(p)}<b>${esc(p.name)}</b><span class="pr">${money(p.price)}</span><span>${p.qty <= 0 ? 'خلص' : 'باقي ' + fmt(p.qty)}</span></button>`).join('')}
+    ${inCart[p.id] ? `<i class="n" style="font-style:normal">${fmt(inCart[p.id])}</i>` : ''}${ava(p)}<b>${esc(p.name)}</b><span class="pr">${money(unitPrice(p))}</span><span>${p.qty <= 0 ? 'خلص' : 'باقي ' + fmt(p.qty)}</span></button>`).join('')}
     <button class="prod" data-act="freeItem"><span class="ava" style="background:var(--muted)">➕</span><b>صنف مش متسجل</b><span>اسم وسعر بس</span></button></div>${more > 0 ? `<p class="muted">وفيه ${more} صنف كمان، اكتب اسمه فوق أو اعمل سكان</p>` : ''}`;
 }
 function drawSums() {
@@ -630,14 +826,14 @@ function drawSums() {
     ${offs.length || d ? `<div class="sumrow total"><span>الصافي</span><span>${money(t)}</span></div>` : ''}
     ${isOwner() && $('.keys') && matchMedia('(min-width: 900px)').matches ? `<div class="sumrow muted"><span>ربحك من البيعة دي</span><span>${money(profit)}</span></div>` : ''}
     `;
+  if($('#change')){const left=r2(num(cart.tender)-t);$('#change').textContent=!cart.tender?'':left<0?'ناقص '+moneyTxt(-left):'الباقي '+moneyTxt(left);$('#change').style.color=left<0?'var(--bad)':'var(--good)'}
   const pt = $('#payTotal'); if (pt) { pt.innerHTML = money(t); $('#pieces').textContent = `${fmt(cart.lines.reduce((a, l) => a + l.qty, 0))} قطعة`; }
   keepCart();
 }
 function addToCart(p, quiet) {
   const l = cart.lines.find(x => x.pid === p.id);
-  const inCart = l ? l.qty : 0;
-  if (p.qty - inCart <= 0) toast(`تنبيه: ${p.name} خلص من المخزون`);
-  if (l) l.qty++; else cart.lines.unshift({ pid: p.id, name: p.name, price: p.price, cost: p.cost, qty: 1 });
+  if (p.qty - inCartQty(p) <= 0) toast(`تنبيه: ${p.name} خلص من المخزون`);
+  if (l) l.qty++; else cart.lines.unshift({ pid: p.id, name: p.name, price: unitPrice(p), cost: p.cost, qty: 1 });
   if (!quiet) render();
 }
 /** Credit: who takes the goods, and what they pay now (often nothing). */
@@ -657,22 +853,29 @@ function creditSheet() {
   });
 }
 function finishSale() {
+  if(cart.type==='cash'&&cart.tender&&num(cart.tender)<cartTotal())return toast('اللي الزبون دفعه أقل من الفاتورة. عدّله، أو سجّلها آجل');
+  if(cart.lines.some(l=>l.stockId&&!Number.isInteger(l.qty)))return toast('عدد الكراتين لازم يكون صحيح');
+  if(cart.offers.some(x=>!offer(x.id)||!offerLive(offer(x.id)))){cart.offers=cart.offers.filter(x=>offer(x.id)&&offerLive(offer(x.id)));render();return toast('عرض انتهى، راجع الإجمالي')}
   if (!cart.lines.length) return toast('ضيف صنف الأول');
   if (cart.type === 'credit' && !customer(cart.customerId)) return creditSheet();
   const s = { id: uid(), no: db.seq++, date: new Date().toISOString(), type: cart.type,
     customerId: customer(cart.customerId) ? cart.customerId : '', ...by(),
-    items: cart.lines.map(l => ({ pid: l.pid, name: l.name, qty: l.qty, price: l.price, cost: l.cost })),
+    items: cart.lines.map(l => ({ pid: l.pid, name: l.name, qty: l.qty, price: l.price, cost: l.cost, ...(l.stockId ? { stockId: l.stockId, pack: l.pack } : {}) })),
     discount: cartDisc(), discMode: cart.discMode, discInput: cart.discInput };
   const offs = cartOffers(); if (offs.length) s.offers = offs;
   s.paid = s.type === 'credit' ? r2(Math.min(cart.paid, saleTotal(s))) : saleTotal(s);
-  s.items.forEach(i => { const p = product(i.pid); if (p) p.qty = r2(p.qty - i.qty); });
+  s.items.forEach(i => { const p = product(i.stockId||i.pid); if (p) p.qty = r2(p.qty - i.qty*(i.pack||1)); });
+  db.resumed=null;if(cart.bulk)s.bulk=true;
+  if(s.type==='cash'&&num(cart.tender)>saleTotal(s))s.change=r2(num(cart.tender)-saleTotal(s));
   db.sales.push(s); save();
   cart = newCart(); jump('sell'); doneSheet(s);
+  if(desktop&&devices.auto)printInvoice(s).catch(()=>toast('اتحفظ البيع وتعذرت الطباعة'));
+  if(desktop&&devices.pulse&&s.type==='cash')desktop.device('drawer').then(ok=>{if(!ok)toast('راجع توصيل الدرج')});
 }
 function doneSheet(s) {
   const c = customer(s.customerId);
   sheet(`<div style="text-align:center"><div style="width:76px;height:76px;border-radius:50%;background:var(--sell);color:#fff;display:grid;place-items:center;margin:0 auto 8px;font-size:38px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width:3"><path d="M5 12.5l4.500 4.500L19 7.500"/></svg></div><div class="muted">${s.type === 'cash' ? 'اتباع كاش' : 'اتسجل على ' + esc(c ? c.name : '')} • فاتورة #${s.no}</div>
-    <div class="big" style="font-size:34px">${money(saleTotal(s))}</div></div>
+    <div class="big" style="font-size:34px">${money(saleTotal(s))}</div>${s.change?`<div class="big" style="color:var(--good)">الباقي للزبون ${money(s.change)}</div>`:''}</div>
     <div class="stack" style="margin-top:12px"><button class="btn good" data-close id="nextSale">بيعة جديدة</button>
     <div class="grid2"><button class="btn soft" id="dPrint">🖨️ اطبع</button><button class="btn soft" id="dShare">📤 ابعت الفاتورة</button></div>
     ${c ? '' : '<button class="linkish" id="dCust">👤 ضيف بيانات العميل (اختياري)</button>'}</div>`, sh => {
@@ -1021,7 +1224,7 @@ screens.reports = () => {
     ${desktop ? `<div class="grid2"><button class="btn" data-act="print">🖨️ اطبع</button><button class="btn soft" data-act="pdf">📄 احفظ PDF</button></div>`
       : '<button class="btn block" data-act="print">🖨️ اطبع / احفظ PDF</button>'}
   </div>
-  ${head}${reportBody(range)}`;
+  ${desktop?'<div class="no-print">'+button('excel','تصدير Excel')+'</div>':''}${head}${reportBody(range)}`;
 };
 const repTitle = () => ({ sales: 'تقرير البيع والشراء والأرباح', daily: 'تقرير الأرباح اليومية', customers: 'تقرير العملاء والآجل', stock: 'تقرير المخزون وقيمة البضاعة' })[rep.kind];
 const tbl = (head, rows, foot) => rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead>
@@ -1098,10 +1301,12 @@ screens.settings = () => `
     <label class="f">اسم المحل<input class="in" id="setName" value="${esc(db.settings.name)}"></label>
     <label class="f">تليفون المحل (بيتكتب في الفاتورة)<input class="in" id="setPhone" inputmode="tel" value="${esc(db.settings.phone || '')}"></label>
     <label class="f">العملة<input class="in" id="setCur" value="${esc(db.settings.currency)}"></label>
+    ${button('logo',db.settings.logo?'غيّر شعار المحل':'حط شعار المحل')}
     <button class="btn" data-act="saveSettings">حفظ</button></div>
+  ${desktop?`<div class="stack card"><h2>الطابعة والفلاشة وExcel</h2>${button('devices','الطابعات والفلاشة')}${button('goods','استيراد أصناف Excel')}<small>الاسم | الباركود | الشراء | البيع | الكمية</small>${button('people','استيراد عملاء Excel')}<small>الاسم | الهاتف | الرصيد</small></div>`:''}
   <div class="card stack"><h2>البائعين</h2>
     ${db.users.length ? `<div class="list">${db.users.map(u => `<div class="item" data-user="${u.id}"><div class="dot">${u.role === 'owner' ? '👑' : '🧑‍💼'}</div><div class="grow"><div class="t">${esc(u.name)}</div>
-      <div class="s">${u.role === 'owner' ? 'صاحب المحل: كل حاجة' : 'بائع: بيع وآجل' + (u.disc ? ' وخصم' : '') + (u.ret ? ' ومرتجع' : '')}</div></div><span>‹</span></div>`).join('')}</div>`
+      <div class="s">${u.role === 'owner' ? 'صاحب المحل: كل حاجة' : u.role==='manager'?'مدير: بيع وتقارير وجرد وخصم ومرتجع':'بائع: بيع وآجل' + (u.disc ? ' وخصم' : '') + (u.ret ? ' ومرتجع' : '')}</div></div><span>‹</span></div>`).join('')}</div>`
       : '<p class="muted">لو فيه كذا حد بيبيع، اعمل لكل واحد اسم ورقم سري. البائع يبيع ويحصّل بس، وانت تشوف كل واحد باع بكام.</p>'}
     <div class="grid2"><button class="btn soft" data-act="newUser">+ ${db.users.length ? 'بائع جديد' : 'شغّل البائعين'}</button>${db.users.length ? '<button class="btn ghost" data-act="usersOff">إلغاء النظام</button>' : ''}</div></div>
   <div class="card stack"><h2>النسخ الاحتياطي</h2>
@@ -1126,6 +1331,7 @@ function productSheet(p, preset, after) {
     <p class="muted" id="pMargin" style="margin:0"></p>
     <div class="grid2"><label class="f">الكمية الموجودة<input class="in" id="pQty" inputmode="decimal" value="${p.qty || ''}"></label>
     <label class="f">نبهني لما يوصل<input class="in" id="pLow" inputmode="decimal" value="${p.low ?? 3}"></label></div>
+    <details ${p.wholesale||p.boxCode?'open':''}><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700">＋ سعر جملة وكرتونة (اختياري)</summary><div class="grid2">${[['wholesale','سعر الجملة للقطعة'],['boxCode','باركود الكرتونة'],['pack','الكرتونة فيها كام قطعة'],['boxPrice','سعر الكرتونة']].map(([k,t])=>`<label class="f">${t}<input id="${k}" class="in" ${k==='boxCode'?'':'inputmode="decimal"'} value="${esc(p[k]||'')}"></label>`).join('')}</div></details>
     <button class="btn" id="pSave">حفظ الصنف</button>${isNew && !after ? '<button class="btn soft" id="pMore">حفظ وضيف صنف كمان</button>' : ''}
     ${isNew ? '' : '<div class="grid2"><button class="btn soft" id="pLabel">🏷️ اطبع ملصق</button><button class="btn danger" id="pDel">حذف الصنف</button></div>'}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
     const q = x => s.querySelector(x);
@@ -1143,6 +1349,12 @@ function productSheet(p, preset, after) {
       if (num(q('#pPrice').value) <= 0) return toast('اكتب سعر البيع');
       const code = latin(q('#pCode').value) || newSerial(), same = byCode(code);
       if (same && same !== p) return toast(`السيريال ده متسجل على ${same.name}`);
+      {
+        const boxCode=latin(q('#boxCode').value),pack=num(q('#pack').value),boxPrice=num(q('#boxPrice').value),wholesale=num(q('#wholesale').value);
+        if((boxCode||pack||boxPrice)&&(!boxCode||!Number.isInteger(pack)||pack<1||!boxPrice))return toast('الكرتونة محتاجة باركود وعدد قطع وسعر');
+        if((boxCode&&codeKey(boxCode)===codeKey(code))||db.products.some(x=>x!==p&&[code,boxCode].filter(Boolean).some(k=>[x.code,x.boxCode].filter(Boolean).some(z=>codeKey(z)===codeKey(k)))))return toast('الباركود مكرر');
+        Object.assign(p,{boxCode,boxPrice,pack,wholesale});
+      }
       Object.assign(p, { name, code, cost: num(q('#pCost').value), price: num(q('#pPrice').value), qty: num(q('#pQty').value), low: num(q('#pLow').value) });
       if (isNew) { p.id = uid(); db.products.push(p); }
       if (pic !== (photos[p.id] || '')) setPhoto(p.id, pic);
@@ -1286,12 +1498,12 @@ function saleSheet(id) {
     sh.querySelector('#sPrint').onclick = () => printInvoice(s); sh.querySelector('#sShare').onclick = () => shareInvoice(s);
     if (sh.querySelector('#sRet')) sh.querySelector('#sRet').onclick = () => returnSheet(s);
     if (sh.querySelector('#sDel')) sh.querySelector('#sDel').onclick = () => ask('إلغاء الفاتورة؟', 'هتتشال من الحسابات والبضاعة ترجع المخزون', 'إلغاء الفاتورة', () => {
-      s.items.forEach((i, n) => { const p = product(i.pid); if (p) p.qty = r2(p.qty + i.qty - returnsOf(s.id).filter(r => r.restock).reduce((a, r) => a + r.items.filter(x => x.i === n).reduce((b, x) => b + x.qty, 0), 0)); });
+      s.items.forEach((i, n) => { const p = product(i.stockId||i.pid); if (p) p.qty = r2(p.qty + (i.pack||1)*(i.qty - returnsOf(s.id).filter(r => r.restock).reduce((a, r) => a + r.items.filter(x => x.i === n).reduce((b, x) => b + x.qty, 0), 0))); });
       db.returns = db.returns.filter(r => r.saleId !== s.id); db.sales = db.sales.filter(x => x !== s); save(); render(); toast('اتلغت');
     });
   });
 }
-const canReturn = () => isOwner() || (me && me.ret);
+const canReturn = () => supervises() || (me && me.ret);
 /** Takes back some or all pieces of an invoice. */
 function returnSheet(s) {
   const left = s.items.map((i, n) => r2(i.qty - cameBack(s.id, n))), take = left.map(() => 0), c = customer(s.customerId);
@@ -1319,10 +1531,11 @@ function returnSheet(s) {
     q('#rtAll').onclick = () => { left.forEach((x, n) => { take[n] = x; }); draw(); };
     draw();
     q('#rtOk').onclick = () => {
+      if(take.some((v,i)=>s.items[i].pack&&!Number.isInteger(v)))return toast('رجّع عدد كراتين صحيح');
       if (!take.some(x => x > 0)) return toast('حدد كام قطعة راجعة');
       const r = { id: uid(), saleId: s.id, no: s.no, date: new Date().toISOString(), type: s.type, mode, customerId: mode === 'account' ? c.id : '', amount: value(), restock: q('#rtS').checked,
-        items: s.items.map((i, n) => ({ i: n, pid: i.pid, name: i.name, qty: take[n], price: i.price, cost: i.cost })).filter(x => x.qty > 0), ...by() };
-      if (r.restock) r.items.forEach(i => { const p = product(i.pid); if (p) p.qty = r2(p.qty + i.qty); });
+        items: s.items.map((i, n) => ({ i: n, pid: i.pid, stockId:i.stockId,pack:i.pack,name: i.name, qty: take[n], price: i.price, cost: i.cost })).filter(x => x.qty > 0), ...by() };
+      if (r.restock) r.items.forEach(i => { const p = product(i.stockId||i.pid); if (p) p.qty = r2(p.qty + i.qty*(i.pack||1)); });
       db.returns.push(r); save(); closeSheet(); render();
       toast(mode === 'cash' ? `اتسجل ✅ رجّع للزبون ${moneyTxt(r.amount)}` : `اتسجل ✅ اتنزّل ${moneyTxt(r.amount)} من حساب ${c.name}`);
     };
@@ -1421,6 +1634,13 @@ async function openScanner(onCode, { keep = false, title = 'سكان', photo = f
 /** Something scanned or typed while selling: a product, an offer or an invoice. Returns text to show, or false if unknown. */
 function handleCode(raw, quiet) {
   const code = latin(raw); cart = cart || reopenCart() || newCart();
+  const box=boxBy(code);
+  if(box){
+    if(box.qty-inCartQty(box)<box.pack)toast(`تنبيه: الباقي من ${box.name} أقل من كرتونة`);
+    const line=cart.lines.find(x=>x.stockId===box.id);
+    if(line)line.qty++;else cart.lines.unshift({pid:'',stockId:box.id,pack:box.pack,name:box.name+' · كرتونة',qty:1,price:box.boxPrice,cost:r2(box.pack*box.cost)});
+    if(!quiet)render();return box.name+' · كرتونة';
+  }
   const o = code.startsWith('CPO:') ? db.offers.find(x => x.code === code.slice(4)) : db.offers.find(x => x.code === code.toUpperCase());
   if (o) return applyOffer(o, quiet) ? `🎁 ${o.name}` : 'العرض ده مش شغال';
   if (code.startsWith('CPI:')) { const s = db.sales.find(x => x.id === code.slice(4)); if (s) { if (closeScanner) closeScanner(); saleSheet(s.id); return `فاتورة #${s.no}`; } return false; }
@@ -1534,48 +1754,48 @@ async function shareImage(dataUrl, name) {
   } catch (e) { if (!e || e.name !== 'AbortError') toast('ما اتبعتتش. جرّب تاني'); }
 }
 async function printImages(list, width) {
+  const kind=width==='48mm'?'label':width==='120mm'?'a4':'receipt';
+  if(desktop&&kind==='receipt')width=devices.paper==='58'?'50mm':'72mm';
   const root = $('#printRoot'); root.innerHTML = list.map(() => `<img style="width:${width}" alt="">`).join('');
   await Promise.all([...root.children].map((im, i) => { im.src = list[i]; return im.decode().catch(() => {}); }));
-  document.body.classList.add('doc'); nativePrint('ClientPro');
+  document.body.classList.add('doc'); return nativePrint('ClientPro',kind);
 }
 function printReport() { $('#printRoot').innerHTML = ''; document.body.classList.remove('doc'); nativePrint(repTitle()); }
-const nativePrint = title => android ? android.print(title) : window.print();
+const nativePrint = async(title,kind='a4')=>{
+  if(android)return android.print(title);
+  if(!desktop||!devices[kind])return window.print();
+  try{if(!await desktop.device('print',kind))toast('تعذرت الطباعة. راجع الطابعة')}catch{toast('تعذرت الطباعة')}
+};
 const printInvoice = async s => printImages([(await invoiceCard(s)).toDataURL('image/png')], '72mm');
 const shareInvoice = async s => shareImage((await invoiceCard(s)).toDataURL('image/png'), `فاتورة-${s.no}.png`);
 
 // ---------- Sellers ----------
-function lockScreen() {
-  return `<div class="lock stack"><div style="font-size:44px">🔐</div><h1 style="margin:0">${esc(db.settings.name || 'ClientPro')}</h1><p class="muted">مين اللي بيبيع؟</p>
-    <div class="users">${db.users.map(u => `<button class="tile" data-login="${u.id}"><span class="i">${u.role === 'owner' ? '👑' : '🧑‍💼'}</span><b>${esc(u.name)}</b></button>`).join('')}</div></div>`;
-}
+function lockScreen() {return loginView()}
 let badPins = 0, waitTill = 0;
-function loginSheet(u) {
-  sheet(`<h3 style="text-align:center">${esc(u.name)}</h3><div class="stack"><input class="in pin num" id="lp" type="password" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="الرقم السري">
-    ${u.role === 'owner' ? '<button class="linkish" id="lf">نسيت الرقم السري</button>' : ''}<button class="btn ghost" data-close>رجوع</button></div>`, s => {
-    const i = s.querySelector('#lp');
-    i.oninput = () => { const v = latin(i.value); if (v.length < 4) return;
-      if (Date.now() < waitTill) { i.value = ''; return toast('استنى شوية وجرّب تاني'); }
-      if (pinHash(u.id, v) === u.pin) { badPins = 0; setMe(u); cart = null; closeSheet(); go('home'); render(); return; }
-      i.value = ''; beep(false); if (++badPins >= 5) { badPins = 0; waitTill = Date.now() + 30000; } toast('الرقم السري غلط'); };
-    const f = s.querySelector('#lf'); if (f) f.onclick = () => sheet(`<h3>رجوع بكود الاسترجاع</h3><div class="stack"><p class="muted">اكتب الكود اللي ظهرلك أول ما شغّلت نظام البائعين.</p>
-      <input class="in num" id="rc" inputmode="numeric" aria-label="كود الاسترجاع"><button class="btn" id="rcOk">ادخل</button><button class="btn ghost" data-close>إلغاء</button></div>`, r => {
-      r.querySelector('#rcOk').onclick = () => { if (Date.now() < waitTill) return toast('استنى شوية وجرّب تاني');
-        if (pinHash(u.id, latin(r.querySelector('#rc').value)) !== u.rec) { waitTill = Date.now() + 5000; return toast('الكود غلط'); }
-        setMe(u); jump('settings'); userSheet(u); toast('اكتب رقم سري جديد'); }; });
+function recoverSheet(u) {
+  sheet(`<h3>رجوع بكود الاسترجاع</h3><div class="stack"><p class="muted">اكتب الكود اللي ظهرلك أول ما عملت حساب صاحب المحل.</p>
+    <input class="in num" id="rc" inputmode="numeric" aria-label="كود الاسترجاع"><button class="btn" id="rcOk">ادخل</button><button class="btn ghost" data-close>إلغاء</button></div>`, r => {
+    r.querySelector('#rcOk').onclick = () => { if (Date.now() < waitTill) return toast('استنى شوية وجرّب تاني');
+      if (pinHash(u.id, latin(r.querySelector('#rc').value)) !== u.rec) { waitTill = Date.now() + 5000; return toast('الكود غلط'); }
+      setMe(u); jump('settings'); userSheet(u); toast('اكتب كلمة سر جديدة'); };
   });
 }
 function userSheet(u) {
   const first = !db.users.length, isNew = !u; u = u || { name: '', role: first ? 'owner' : 'seller', disc: false };
   sheet(`<h3>${first ? '👑 حساب صاحب المحل' : isNew ? 'بائع جديد' : esc(u.name)}</h3><div class="stack">${first ? '<p class="muted">الأول اعمل حسابك انت. الحساب ده بس اللي يشوف الأرباح والمصاريف والإعدادات.</p>' : ''}
     <label class="f">الاسم<input class="in" id="uName" value="${esc(u.name)}"></label>
-    <label class="f">${isNew ? 'رقم سري (4 أرقام)' : 'رقم سري جديد (سيبه فاضي لو مش هتغيره)'}<input class="in num" id="uPin" inputmode="numeric" maxlength="4" autocomplete="off"></label>
-    ${u.role === 'seller' ? `<label class="row" style="min-height:44px"><input type="checkbox" id="uDisc" style="width:22px;height:22px" ${u.disc ? 'checked' : ''}> يقدر يعمل خصم</label><label class="row" style="min-height:44px"><input type="checkbox" id="uRet" style="width:22px;height:22px" ${u.ret ? 'checked' : ''}> يقدر يعمل مرتجع</label>` : ''}
-    <button class="btn" id="uSave">حفظ</button>${!isNew && u.role === 'seller' ? '<button class="btn danger" id="uDel">حذف البائع</button>' : ''}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
-    s.querySelector('#uSave').onclick = () => {
-      const name = s.querySelector('#uName').value.trim(), pin = latin(s.querySelector('#uPin').value); if (!name) return toast('اكتب الاسم');
-      if ((isNew || pin) && !/^\d{4}$/.test(pin)) return toast('الرقم السري 4 أرقام');
-      if (isNew) { u.id = uid(); db.users.push(u); }
-      u.name = name; if (pin) u.pin = pinHash(u.id, pin); if (u.role === 'seller') { u.disc = s.querySelector('#uDisc').checked; u.ret = s.querySelector('#uRet').checked; }
+    <label class="f">${isNew ? 'كلمة السر (4 أرقام أو حروف أو أكتر)' : 'كلمة سر جديدة (سيبها فاضية لو مش هتغيرها)'}<input class="in" id="uPin" type="password" maxlength="128" autocomplete="new-password"></label>
+    ${u.role !== 'owner' ? `<label class="row" style="min-height:44px"><input type="checkbox" id="uMan" style="width:22px;height:22px" ${u.role === 'manager' ? 'checked' : ''}> مدير: يشوف التقارير والأرباح، ويعمل جرد وخصم ومرتجع</label><label class="row" style="min-height:44px"><input type="checkbox" id="uDisc" style="width:22px;height:22px" ${u.disc ? 'checked' : ''}> يقدر يعمل خصم</label><label class="row" style="min-height:44px"><input type="checkbox" id="uRet" style="width:22px;height:22px" ${u.ret ? 'checked' : ''}> يقدر يعمل مرتجع</label>` : ''}
+    <button class="btn" id="uSave">حفظ</button>${!isNew && u.role !== 'owner' ? '<button class="btn danger" id="uDel">حذف البائع</button>' : ''}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    s.querySelector('#uSave').onclick = async () => {
+      const name = s.querySelector('#uName').value.trim(), secret = s.querySelector('#uPin').value.trim(), btn = s.querySelector('#uSave'); if (!name) return toast('اكتب الاسم');
+      if ((isNew || secret) && secret.length < 4) return toast('كلمة السر 4 أرقام أو حروف على الأقل');
+      if (db.users.some(x => x !== u && norm(x.name) === norm(name))) return toast('الاسم ده مستخدم، زوّد عليه حاجة تميزه');
+      if (isNew && !u.id) u.id = uid();
+      if (secret) { btn.disabled = true; try { await setSecret(u, secret); } catch (e) { btn.disabled = false; return toast('كلمة السر ما اتحفظتش، جرّب تاني'); } if (!s.isConnected) return; }
+      u.name = name;
+      if (u.role !== 'owner') { u.role = s.querySelector('#uMan').checked ? 'manager' : 'seller'; u.disc = s.querySelector('#uDisc').checked; u.ret = s.querySelector('#uRet').checked; }
+      if (isNew) db.users.push(u);
       if (!first) { save(); closeSheet(); render(); return toast('اتحفظ ✅'); }
       const rec = String(crypto.getRandomValues(new Uint32Array(1))[0] % 90000000 + 10000000); u.rec = pinHash(u.id, rec); setMe(u); save(); render();
       sheet(`<h3>اكتب الكود ده عندك</h3><p class="muted">لو نسيت الرقم السري، ده الحاجة الوحيدة اللي تدخّلك. مش هيظهر تاني.</p><div class="big num" style="text-align:center;font-size:34px">${rec}</div>
@@ -1640,12 +1860,13 @@ const TITLES = { home: () => db.settings.name || 'ClientPro', sell: () => 'بي�
   more: () => 'الأرباح', reports: () => 'التقارير', settings: () => 'الإعدادات', customer: id => customer(id)?.name || 'العميل' };
 function render() {
   document.body.classList.toggle('locked', locked());
-  if (locked()) { view.innerHTML = lockScreen(); return; }
+  if (locked()) { $('#printRoot').innerHTML='';if(!$('#entryForm')||!!$('#entryForm [name=username]')!==!!db.users.length)view.innerHTML = lockScreen(); return; }
   let [route, arg] = (location.hash.slice(1) || 'home').split('-');
-  if (!screens[route] || (OWNER_ROUTES.includes(route) && !isOwner())) route = 'home';
+  if (!screens[route] || (OWNER_ROUTES.includes(route) && !isOwner() && !(route==='reports'&&supervises()))) route = 'home';
   document.querySelectorAll('[data-owner], #settingsBtn').forEach(x => { x.hidden = !isOwner(); });
   $('#whoBtn').hidden = !me; if (me) $('#whoBtn').textContent = `👤 ${me.name}`;
-  view.innerHTML = `<div class="stack">${screens[route](arg)}</div>`;
+  const controls=route==='products'&&supervises()&&db.products.length?'<div class="chips">'+button('count','📋 جرد المخزن')+(isOwner()?'':button('report','📊 التقارير'))+'</div>':'';
+  view.innerHTML = `<div class="stack">${controls}${screens[route](arg)}</div>`;
   $('#title').textContent = TITLES[route](arg);
   const tab = route === 'customer' ? 'customers' : ['reports', 'more', 'drawer'].includes(route) ? 'home' : route === 'supplier' ? 'products' : route;
   document.body.classList.toggle('selling', route === 'sell' && cart.lines.length > 0);
@@ -1655,10 +1876,9 @@ function render() {
 window.addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); });
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-act],[data-add],[data-plus],[data-minus],[data-type],[data-disc],[data-pct],[data-cust],[data-prod],[data-exp],[data-sale],[data-delpay],[data-rk],[data-rp],[data-login],[data-stock],[data-offer],[data-dropoffer],[data-user],[data-expcat],[data-exprange],[data-supplier],[data-drawer],[data-delspay]');
+  const t = e.target.closest('[data-go],[data-act],[data-add],[data-plus],[data-minus],[data-type],[data-disc],[data-pct],[data-cust],[data-prod],[data-exp],[data-sale],[data-delpay],[data-rk],[data-rp],[data-stock],[data-offer],[data-dropoffer],[data-user],[data-expcat],[data-exprange],[data-supplier],[data-drawer],[data-delspay]');
   if (!t || t.closest('.sheet')) return;
   const d = t.dataset;
-  if (d.login) return loginSheet(db.users.find(u => u.id === d.login));
   if (locked()) return;
   if (d.expcat && isOwner()) return expenseSheet(null, d.expcat);
   if (d.supplier) return go('supplier-' + d.supplier);
@@ -1714,9 +1934,10 @@ document.addEventListener('click', e => {
     wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { setAllPhotos({}); db = blank(); cart = null; keepCart(); setMe(null); save(); go('home'); render(); }),
   };
   const ownerOnly = ['goSuppliers', 'newSupplier', 'editSupplier', 'paySupplier', 'restockFrom', 'oldOwed', 'oldDebt', 'delSupplier', 'shareSupplier', 'printSupplier', 'newProduct', 'restock', 'expense', 'backup', 'restore', 'wipe', 'demo', 'saveName', 'saveSettings', 'delCustomer', 'newOffer', 'newUser', 'usersOff', 'pdf', 'print', 'openBackups'];
-  if (d.act && acts[d.act] && (isOwner() || !ownerOnly.includes(d.act)) && (d.act !== 'findReturn' || canReturn())) acts[d.act]();
+  if (d.act && acts[d.act] && (isOwner() || !ownerOnly.includes(d.act) || (supervises()&&['print','pdf'].includes(d.act))) && (d.act !== 'findReturn' || canReturn())) acts[d.act]();
 });
 document.addEventListener('input', e => {
+  if(e.target.id==='tender'){cart.tender=e.target.value;drawSums()}
   if (e.target.id === 'q') { cart.q = e.target.value; $('#prodGrid').innerHTML = prodGrid(); }
   if (e.target.id === 'stockQ') { stockQ = e.target.value; $('#stockList').innerHTML = stockList(); }
   if (e.target.id === 'creditQ') { creditQ = e.target.value; $('#creditList').innerHTML = creditList(); }
@@ -1731,6 +1952,7 @@ let typed = '', typedAt = 0;
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return closeScanner ? closeScanner() : closeSheet();
   if (locked() || closeScanner || $('#sheetRoot').firstElementChild) return;
+  if(desktop&&!locked()&&!$('.sheet')&&location.hash==='#sell'&&['F4','F5','F6'].includes(e.key)){e.preventDefault();return winAction({F4:'hold',F5:'list',F6:'focus'}[e.key])}
   if (e.key === 'F2') { e.preventDefault(); go('sell'); setTimeout(() => $('#q') && $('#q').focus(), 50); }
   if (e.key === 'F9' && location.hash === '#sell') { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); cart.type === 'credit' ? creditSheet() : finishSale(); }
   // Hand-held barcode readers type the code and press Enter.

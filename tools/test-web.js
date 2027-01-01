@@ -7,7 +7,7 @@ http.createServer((q,r)=>{const f=A+(q.url.split('?')[0]==='/'?'/index.html':q.u
 const U='http://localhost:8123/';const errs=[];const ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'PASS':'FAIL',n,x)};
 (async()=>{
  let b=await chromium.launch();let p=await b.newPage({viewport:{width:390,height:844},locale:'ar-EG'});p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));
- await p.goto(U);await p.screenshot({path:S+'/a0.png'});ok('opens on sell + add product', await p.isVisible('.big-act[data-go=sell]')&&await p.isVisible('.big-act[data-act=newProduct]'));await p.click('[data-act=demo]');
+ await p.goto(U);await p.click("[data-win=guest]");await p.screenshot({path:S+'/a0.png'});ok('opens on sell + add product', await p.isVisible('.big-act[data-go=sell]')&&await p.isVisible('.big-act[data-act=newProduct]'));await p.click('[data-act=demo]');
  const pics=await p.evaluate(async()=>{const o=db.offers;return {label:(await labelCard(db.products[3])).toDataURL(),bundle:(await offerCard(o[1])).toDataURL(),item:(await offerCard(o[0])).toDataURL(),label2:(await labelCard(db.products[5])).toDataURL()}});
  for(const k in pics)fs.writeFileSync(S+'/p_'+k+'.png',Buffer.from(pics[k].split(',')[1],'base64'));
  // typing and search
@@ -89,17 +89,35 @@ const U='http://localhost:8123/';const errs=[];const ok=(n,c,x='')=>{if(!c)bad++
  const [fc]=await Promise.all([p.waitForEvent('filechooser'),(async()=>{await p.evaluate(()=>productSheet(product('b')));await p.click('#pGal')})()]);await fc.setFiles({name:'x.png',mimeType:'image/png',buffer:Buffer.from((await p.evaluate(()=>{const c=document.createElement('canvas');c.width=400;c.height=900;c.getContext('2d').fillRect(0,0,400,900);return c.toDataURL()})).split(',')[1],'base64')});await p.waitForSelector('#pPic img');await p.click('#pSave');ok('photo from gallery', await p.evaluate(()=>!!photos.b));
  ok('backup carries photos', await p.evaluate(async()=>{const f=new File([JSON.stringify({db,photos})],'b.json');await setAllPhotos({});restore(f);await new Promise(r=>setTimeout(r,200));document.querySelector('#yes').click();await new Promise(r=>setTimeout(r,200));return !!photos.a&&!!photos.b}));
  await p.evaluate(async()=>{await setAllPhotos({});db=JSON.parse(sessionStorage.keepDb);save();cart=newCart();jump('home')});
+ // wholesale, cartons, held invoices, change and stock count, on a phone
+ const P=(f,a)=>p.evaluate(f,a);
+ await P(()=>{sessionStorage.w0=JSON.stringify(db);db.products.forEach(x=>x.qty=100);save();jump('products')});
+ await P(()=>productSheet(db.products[0]));await p.click('.sheet summary');await p.fill('#wholesale','7');await p.fill('#boxCode','٩٠٢٠٠');await p.fill('#pack','12');ok('carton needs a price', await P(()=>{document.querySelector('#pSave').click();return !db.products[0].boxCode}));
+ await p.fill('#boxPrice','80');await p.screenshot({path:S+'/b1.png'});await p.click('#pSave');
+ await P(()=>{cart=newCart();jump('sell');handleCode('90200');handleCode(db.products[0].code)});ok('carton + piece share one stock', await P(()=>inCartQty(db.products[0]))===13);
+ await p.click('[data-win=price]');ok('wholesale price', await P(()=>cartTotal())===87);await p.fill('#tender','50');await p.click('[data-act=finish]');ok('short cash is refused', await P(()=>cart.lines.length)===2);
+ await p.fill('#tender','١٠٠');ok('change shown', /13/.test(await p.evaluate(()=>digits(document.querySelector('#change').textContent))));await p.screenshot({path:S+'/b2.png',fullPage:true});
+ await p.click('[data-win=hold]');ok('held', await P(()=>!cart.lines.length&&db.holds.length===1));await p.reload();await P(()=>jump('sell'));await p.click('[data-win=list]');await p.click('[data-resume]');ok('held invoice comes back whole', await P(()=>cartTotal()===87&&!db.holds.length));
+ await p.reload();await P(()=>jump('sell'));ok('resumed invoice survives closing', await P(()=>cartTotal())===87);
+ await p.click('[data-act=finish]');ok('sold: stock and change', await P(()=>db.products[0].qty===87&&db.sales.at(-1).change===13));await p.screenshot({path:S+'/b3.png'});await p.click('#nextSale');
+ ok('deleting it restores stock', await P(async()=>{saleSheet(db.sales.at(-1).id);document.querySelector('#sDel').click();await new Promise(r=>setTimeout(r,100));document.querySelector('#yes').click();return db.products[0].qty})===100);
+ await P(()=>jump('products'));await p.click('[data-win=count]');await p.fill('#scanCount','90200');await p.fill('#realQty','3');await p.click('#stage');await p.screenshot({path:S+'/b4.png'});await p.click('#applyCount');ok('stock count by carton', await P(()=>db.products[0].qty)===36);
+ ok('import skips bad rows only', await P(()=>{const r=parseRows([['الاسم','الباركود','الشراء','البيع','الكمية'],['أ','','1','2','3.125'],['ب','77','1','0','3']],true);return r.records.length===1&&r.errors.length===1}));
+ ok('old PIN still works, then a new secret replaces it', await P(async()=>{const u={id:'z',name:'ق',role:'seller',pin:pinHash('z','4321')};const a=await accepts(u,'٤٣٢١');await setSecret(u,'٩٨٧٦');const b=await accepts(u,'9876')&&!await accepts(u,'4321')&&!u.pin;await setSecret(u,'Abc def');return a&&b&&await accepts(u,'Abc def')&&!await accepts(u,'abc def')}));
+ await P(()=>{db=JSON.parse(sessionStorage.w0);save();cart=newCart();closeSheet();jump('home')});
  // users
- await p.click('#settingsBtn');await p.waitForTimeout(100);await p.click('[data-act=newUser]');await p.fill('#uName','مينا');await p.fill('#uPin','1234');await p.click('#uSave');const rec=await p.textContent('.sheet .big');await p.click('#recOk');
- await p.fill('#uName','كريم');await p.fill('#uPin','٥٦٧٨');await p.click('#uSave');await p.waitForTimeout(100);await p.click('#whoBtn');await p.waitForTimeout(100);await p.screenshot({path:S+'/a8.png'});
+ await p.click('#settingsBtn');await p.waitForTimeout(100);await p.click('[data-act=newUser]');await p.fill('#uName','مينا');await p.fill('#uPin','1234');await p.click('#uSave');await p.waitForSelector('#recOk');const rec=await p.textContent('.sheet .big');await p.click('#recOk');
+ await p.fill('#uName','كريم');await p.fill('#uPin','٥٦٧٨');await p.click('#uSave');await p.waitForSelector('#uSave',{state:'detached'});await p.click('#whoBtn');await p.waitForTimeout(100);await p.screenshot({path:S+'/a8.png'});
  ok('locked hides data', await p.evaluate(()=>locked()&&!document.querySelector('[data-add]')));
- await p.click('[data-login]:nth-child(2)');await p.fill('#lp','1111');ok('wrong pin', await p.evaluate(()=>locked()));await p.fill('#lp','5678');await p.waitForTimeout(150);
+ await p.click('[data-who="كريم"]');await p.fill('[name=password]','1111');await p.click('#entryForm [type=submit]');
+ await p.waitForFunction(()=>!checkingLogin);ok('wrong pin',await p.evaluate(()=>locked()));
+ await p.fill('[name=password]','5678');await p.click('#entryForm [type=submit]');await p.waitForFunction(()=>!locked());
  ok('seller in', await p.evaluate(()=>me&&me.name==='كريم'));
  ok('seller blocked from reports', await p.evaluate(async()=>{location.hash='reports';await new Promise(r=>setTimeout(r,100));return !document.body.innerText.includes('صافي الربح')&&getComputedStyle(document.querySelector('[data-go=expenses]')).display==='none'}));
  await p.click('[data-go=products]');await p.waitForTimeout(100);ok('seller sees no cost', !(await p.innerText('#view')).includes('شراء'));
  await p.click('[data-go=sell]');await p.click('[data-add]');ok('no discount button', !(await p.$('[data-act=openDisc]')));await p.screenshot({path:S+'/a9.png'});await p.click('[data-act=finish]');await p.click('#nextSale');
  ok('sale has seller', await p.evaluate(()=>db.sales.at(-1).user)==='كريم');
- await p.click('#whoBtn');await p.click('[data-login]:nth-child(1)');await p.click('#lf');await p.fill('#rc',rec.trim());await p.click('#rcOk');await p.waitForTimeout(100);ok('recovery code', await p.evaluate(()=>me&&me.role==='owner'&&!!document.querySelector('#uPin')));
+ await p.click('#whoBtn');await p.click('[data-win=forgot]');await p.fill('#rc',rec.trim());await p.click('#rcOk');await p.waitForTimeout(100);ok('recovery code', await p.evaluate(()=>me&&me.role==='owner'&&!!document.querySelector('#uPin')));
  await p.click('.sheet [data-close]');
  await p.click('[data-go=expenses]');const e0=await p.evaluate(()=>db.expenses.length);await p.click('[data-expcat="كهرباء"]');await p.fill('#eAmt','1,250');await p.click('#eSave');ok('expense in 3 taps', await p.evaluate(()=>db.expenses.at(-1).cat+db.expenses.at(-1).amount+':'+db.expenses.length)==='كهرباء1250:'+(e0+1));await p.waitForTimeout(100);await p.screenshot({path:S+'/a16.png',fullPage:true});
  await p.click('[data-go=home]');await p.click('[data-go=more]');await p.waitForTimeout(100);await p.screenshot({path:S+'/a10.png',fullPage:true});
@@ -111,7 +129,7 @@ const U='http://localhost:8123/';const errs=[];const ok=(n,c,x='')=>{if(!c)bad++
  // camera
  cp.execSync(`python3 ${__dirname}/fake-camera.py ${S}/cam.y4m ${S}/p_label.png ${S}/p_bundle.png ${S}/p_label.png ${S}/p_label2.png`);
  b=await chromium.launch({args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-video-capture='+S+'/cam.y4m']});
- p=await b.newPage({viewport:{width:390,height:844},locale:'ar-EG'});p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));await p.goto(U);await p.evaluate(d=>{localStorage.setItem(KEY,d)},data);await p.reload();
+ p=await b.newPage({viewport:{width:390,height:844},locale:'ar-EG'});p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));await p.goto(U);await p.click("[data-win=guest]");await p.evaluate(d=>{localStorage.setItem(KEY,d)},data);await p.reload();
  await p.evaluate(()=>{window.hits=[];const h=handleCode;handleCode=(c,q)=>{const r=h(c,q);hits.push(r);return r}});
  await p.click('[data-act=homeScan]');await p.waitForTimeout(2500);await p.screenshot({path:S+'/a11.png'});await p.waitForTimeout(8000);
  const hits=await p.evaluate(()=>hits);ok('camera reads barcode + QR', hits.some(x=>/شاي/.test(x))&&hits.some(x=>/شنطة/.test(x))&&hits.some(x=>/صابون/.test(x)),JSON.stringify(hits));

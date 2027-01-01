@@ -46,7 +46,7 @@ public class CashierTest {
         InstrumentationRegistry.getInstrumentation().getUiAutomation().grantRuntimePermission("com.clientpro.cashier", Manifest.permission.CAMERA);
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "typeof demo === 'function' && !!android");
-            js(app, "demo(); cart = newCart(); handleCode('20000001'); handleCode('CPO:BOX100'); finishSale()");
+            js(app, "document.querySelector('[data-win=guest]').click();demo(); cart = newCart(); handleCode('20000001'); handleCode('CPO:BOX100'); finishSale()");
             assertEquals("9", js(app, "db.sales.length"));
             assertEquals("135", js(app, "saleTotal(db.sales[8])"));
             js(app, "window.inv = 0; invoiceCard(db.sales[8]).then(c => { inv = c.toDataURL().length; })");
@@ -59,7 +59,7 @@ public class CashierTest {
         assertTodayCopyHas9Sales();
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "typeof demo === 'function' && db.sales.length === 9");
-            assertEquals("\"credit 1\"", js(app, "jump('sell'), cart.type + ' ' + cart.lines.length"));
+            assertEquals("\"credit 1\"", js(app, "document.querySelector('[data-win=guest]')?.click(),jump('sell'), cart.type + ' ' + cart.lines.length"));
             waitFor(app, "!!photos[db.products[0].id]");
             js(app, "scanToSell()");
             waitFor(app, "!!document.querySelector('.scanner') && document.querySelector('.scanner video').videoWidth > 0 && document.querySelector('.scanner .msg').textContent.includes('وجّه')");
@@ -68,7 +68,7 @@ public class CashierTest {
             // The page process dying must not take the app or the data with it.
             app.onActivity(a -> a.web.loadUrl("chrome://crash"));
             Thread.sleep(3000);
-            waitFor(app, "typeof demo === 'function' && db.sales.length === 9 && (jump('sell'), cart.lines.length === 1)");
+            waitFor(app, "typeof demo === 'function' && db.sales.length === 9 && (document.querySelector('[data-win=guest]')?.click(),jump('sell'), cart.lines.length === 1)");
         }
     }
 

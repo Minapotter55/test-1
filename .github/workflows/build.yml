@@ -100,6 +100,26 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - run: npm install --no-save playwright@1.66.1
+      - run: node ../tools/windows-test.js
+      - run: node ../tools/entry-test.js
+      - name: The cash drawer script compiles and reaches the printer system
+        shell: pwsh
+        run: |
+          $env:POS_PRINTER = 'no such printer'
+          $out = powershell.exe -NoProfile -NonInteractive -File drawer.ps1 2>&1 | Out-String
+          if ($out -notmatch 'Pulse') { throw "Unexpected: $out" }
+          exit 0
+      - name: Install published v1.0.17 and create test data
+        shell: pwsh
+        run: |
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.0.17/ClientPro-Setup.exe"
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/legacy.exe"
+          $p = Start-Process "$env:RUNNER_TEMP/legacy.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Legacy install failed" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter ClientPro.exe | Select-Object -First 1
+          node upgrade-test.js old $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Legacy data test failed" }
       - run: npm run dist -- "-c.extraMetadata.version=${{ env.BUILD_NAME }}"
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -111,6 +131,8 @@ jobs:
           Start-Process dist/ClientPro-Setup.exe -ArgumentList '/S' -Wait
           $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter ClientPro.exe | Select-Object -First 1
           if (-not $exe) { throw 'ClientPro.exe was not installed' }
+          node upgrade-test.js new $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade failed" }
           $p = Start-Process $exe.FullName -ArgumentList '--smoke' -Wait -PassThru -RedirectStandardOutput out.txt
           Get-Content out.txt
           if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
@@ -118,6 +140,10 @@ jobs:
         with:
           name: ClientPro-windows
           path: desktop/dist/ClientPro-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-screens
+          path: desktop/*.png
 
   cashier:
     # The simple Android app for shops (android-cashier), built around web/.

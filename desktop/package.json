@@ -18,8 +18,16 @@
   },
   "build": {
     "appId": "com.clientpro.desktop",
-    "files": ["main.js", "preload.js", "app/**"],
-    "win": { "icon": "build/icon.png" },
+    "files": [
+      "main.js",
+      "windows.js",
+      "drawer.ps1",
+      "preload.js",
+      "app/**"
+    ],
+    "win": {
+      "icon": "build/icon.png"
+    },
     "nsis": {
       "artifactName": "ClientPro-Setup.exe",
       "oneClick": true,
@@ -27,5 +35,8 @@
       "createDesktopShortcut": "always",
       "deleteAppDataOnUninstall": false
     }
+  },
+  "dependencies": {
+    "exceljs": "4.4.0"
   }
 }

@@ -24,43 +24,42 @@ function readData() {
   return null;
 }
 
-function writeData(json) {
-  const file = dataFile();
-  const tmp = `${file}.tmp`;
-  const fd = fs.openSync(tmp, 'w');
-  try {
-    fs.writeSync(fd, json);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`);
-  fs.renameSync(tmp, file);
-}
+const storage=require('./windows');
+const mirror=storage.install({app,dialog,ipcMain,getWin:()=>win,readData,backupDir});
+function writeData(json){storage.commit(dataFile(),json)}
 
 function dailyBackup(json) {
   const d = new Date();
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const dir = backupDir();
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `ClientPro-${day}.json`), json);
+  storage.atomic(path.join(dir, `ClientPro-${day}.json`), json);
   const old = fs.readdirSync(dir).filter(f => /^ClientPro-\d{4}-\d\d-\d\d\.json$/.test(f)).sort().slice(0, -KEEP_BACKUPS);
   for (const f of old) fs.unlinkSync(path.join(dir, f));
 }
 
 ipcMain.on('load', e => { e.returnValue = readData(); });
-ipcMain.handle('save', (e, json) => {
-  try { writeData(json); } catch (err) { console.error(err); return false; }
-  // Never fail a save because Documents isn't writable; an emptied app must
-  // not overwrite today's good backup either.
-  try { if (JSON.parse(json).sales.length || JSON.parse(json).products.length) dailyBackup(json); } catch (err) { console.error(err); }
-  return true;
+ipcMain.on('save', (e, json) => {
+  try { writeData(json); } catch (err) { console.error(err); e.returnValue=false;return; }
+  // The seller goes on at once; the copies follow when there's a quiet moment.
+  e.returnValue = true;
+  pending = json; clearTimeout(backupTimer); backupTimer = setTimeout(flushBackup, 1000);
+  mirror();
 });
+let pending = null, backupTimer;
+function flushBackup() {
+  clearTimeout(backupTimer);
+  const json = pending; pending = null;
+  if (!json) return;
+  // Documents may not be writable, and an emptied app must not overwrite today's good backup.
+  try { const d = JSON.parse(json); if (d.sales.length || d.products.length) dailyBackup(json); } catch (err) { console.error(err); }
+}
+app.on('before-quit', flushBackup);
 /** Product photos next to the daily backups; written only when a photo changes. */
 ipcMain.handle('save-photos', (e, json) => {
   try {
     fs.mkdirSync(backupDir(), { recursive: true });
-    fs.writeFileSync(path.join(backupDir(), 'ClientPro-photos.json'), json);
+    storage.atomic(path.join(backupDir(), 'ClientPro-photos.json'), json);mirror();
   } catch (err) { console.error(err); }
 });
 ipcMain.handle('save-file', async (e, name, text) => {
@@ -102,7 +101,7 @@ async function smoke() {
   const js = code => win.webContents.executeJavaScript(code);
   const errors = [];
   win.webContents.on('console-message', e => { if (e.level === 'error') errors.push(e.message); });
-  await js(`demo(); cart = newCart(); addToCart(db.products[0]); finishSale(); true`);
+  await js(`document.querySelector("[data-win=guest]")?.click();demo(); cart = newCart(); addToCart(db.products[0]); finishSale(); true`);
   await new Promise(r => setTimeout(r, 1500));
   await win.loadFile(path.join(__dirname, 'app', 'index.html'));
   const count = await js('db.sales.length');
