@@ -186,8 +186,9 @@ public class MainActivity extends Activity {
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
-            // Any type: file managers label .json backups in different ways.
-            Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            // Backups use any type: file managers label .json in different ways.
+            boolean image = String.join(",", params.getAcceptTypes()).contains("image/");
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
             try {
                 startActivityForResult(pick, PICK_FILE);
                 return true;
@@ -208,6 +209,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean save(String json) {
             return store.save(json);
+        }
+
+        @JavascriptInterface
+        public void savePhotos(String json) {
+            background.execute(() -> store.savePhotos(json));
         }
 
         @JavascriptInterface

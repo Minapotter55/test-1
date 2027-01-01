@@ -76,22 +76,37 @@ class DataStore {
             // An app that was just emptied must not overwrite today's good copy.
             if (data.getJSONArray("products").length() == 0 && data.getJSONArray("sales").length() == 0) return;
             String day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-            SharedPreferences prefs = context.getSharedPreferences("backup", Context.MODE_PRIVATE);
-            ContentResolver resolver = context.getContentResolver();
-            Uri uri = day.equals(prefs.getString("day", "")) ? Uri.parse(prefs.getString("uri", "")) : null;
-            if (uri == null || !write(resolver, uri, json)) {
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, "ClientPro-" + day + ".json");
-                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ClientPro");
-                uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                if (uri == null || !write(resolver, uri, json)) return;
-                prefs.edit().putString("day", day).putString("uri", uri.toString()).apply();
-            }
-            copyNeeded = false;
+            if (publish("ClientPro-" + day + ".json", day, json)) copyNeeded = false;
         } catch (Exception e) {
             Log.e(TAG, "Daily copy failed", e);
         }
+    }
+
+    /** Product photos, in their own file because they are large and rarely change. */
+    synchronized void savePhotos(String json) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;
+        try {
+            publish("ClientPro-photos.json", "photos", json);
+        } catch (Exception e) {
+            Log.e(TAG, "Photos copy failed", e);
+        }
+    }
+
+    /** Writes a file in Download/ClientPro, replacing the one this app last made under the same key. */
+    private boolean publish(String name, String key, String json) {
+        SharedPreferences prefs = context.getSharedPreferences("backup", Context.MODE_PRIVATE);
+        ContentResolver resolver = context.getContentResolver();
+        String slot = "photos".equals(key) ? "photos" : "daily";
+        Uri uri = key.equals(prefs.getString(slot + "Key", "")) ? Uri.parse(prefs.getString(slot + "Uri", "")) : null;
+        if (uri != null && write(resolver, uri, json)) return true;
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ClientPro");
+        uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (uri == null || !write(resolver, uri, json)) return false;
+        prefs.edit().putString(slot + "Key", key).putString(slot + "Uri", uri.toString()).apply();
+        return true;
     }
 
     private static boolean write(ContentResolver resolver, Uri uri, String json) {

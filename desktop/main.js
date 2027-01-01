@@ -56,6 +56,13 @@ ipcMain.handle('save', (e, json) => {
   try { if (JSON.parse(json).sales.length || JSON.parse(json).products.length) dailyBackup(json); } catch (err) { console.error(err); }
   return true;
 });
+/** Product photos next to the daily backups; written only when a photo changes. */
+ipcMain.handle('save-photos', (e, json) => {
+  try {
+    fs.mkdirSync(backupDir(), { recursive: true });
+    fs.writeFileSync(path.join(backupDir(), 'ClientPro-photos.json'), json);
+  } catch (err) { console.error(err); }
+});
 ipcMain.handle('save-file', async (e, name, text) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), name) });
   if (r.canceled) return false;

@@ -51,6 +51,8 @@ public class CashierTest {
             assertEquals("135", js(app, "saleTotal(db.sales[8])"));
             js(app, "window.inv = 0; invoiceCard(db.sales[8]).then(c => { inv = c.toDataURL().length; })");
             waitFor(app, "inv > 5000");
+            js(app, "window.pic = 0; setPhoto(db.products[0].id, 'data:image/png;base64,iVBORw0KGgo=').then(() => { pic = 1; })");
+            waitFor(app, "pic === 1");
             // An invoice left open comes back after the app is closed.
             js(app, "cart = newCart('credit'); handleCode('20000004'); render()");
         }
@@ -58,6 +60,7 @@ public class CashierTest {
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "typeof demo === 'function' && db.sales.length === 9");
             assertEquals("\"credit 1\"", js(app, "jump('sell'), cart.type + ' ' + cart.lines.length"));
+            waitFor(app, "!!photos[db.products[0].id]");
             js(app, "scanToSell()");
             waitFor(app, "!!document.querySelector('.scanner') && document.querySelector('.scanner video').videoWidth > 0 && document.querySelector('.scanner .msg').textContent.includes('وجّه')");
             assertEquals("true", js(app, "clientproBack()"));
@@ -73,7 +76,7 @@ public class CashierTest {
     private static void assertTodayCopyHas9Sales() throws Exception {
         ContentResolver resolver = InstrumentationRegistry.getInstrumentation().getTargetContext().getContentResolver();
         for (int i = 0; i < 40; i++) {
-            try (Cursor c = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns._ID}, MediaStore.MediaColumns.RELATIVE_PATH + " LIKE '%ClientPro%'", null, MediaStore.MediaColumns._ID + " DESC")) {
+            try (Cursor c = resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns._ID}, MediaStore.MediaColumns.RELATIVE_PATH + " LIKE '%ClientPro%' AND " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE 'ClientPro-2%'", null, MediaStore.MediaColumns._ID + " DESC")) {
                 if (c != null && c.moveToFirst()) {
                     Uri uri = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c.getLong(0));
                     try (InputStream in = resolver.openInputStream(uri); Scanner text = new Scanner(in, "UTF-8").useDelimiter("\\A")) {

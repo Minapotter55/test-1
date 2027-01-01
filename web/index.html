@@ -179,7 +179,7 @@ nav.tabs { box-shadow: 0 -4px 20px rgb(16 24 43 / .08); border-top: 0; align-ite
 .big-act { border: 0; border-radius: 24px; color: #fff; padding: 20px 14px 18px; min-height: 168px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: start; transition: transform .08s; }
 .big-act svg.i { width: 54px; height: 54px; stroke-width: 1.8; }
 .big-act b { font-size: 27px; line-height: 1.15; display: block; } .big-act small { font-size: 14px; opacity: .92; }
-.minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 10px; }
+.minis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .mini { border: 0; background: var(--card); color: var(--fg); border-radius: 18px; padding: 12px 4px; box-shadow: var(--shadow); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; transition: transform .08s; }
 .mini .ring { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff; } .mini svg.i { width: 24px; height: 24px; }
 .today { background: var(--fg); color: var(--bg); border-radius: 22px; padding: 16px 18px; display: flex; align-items: center; gap: 12px; border: 0; width: 100%; text-align: start; cursor: pointer; }
@@ -292,7 +292,7 @@ body.locked nav.tabs, body.locked header.top { display: none; }
 // ---------- Data ----------
 const KEY = 'clientpro-shop-v1';
 const blank = () => ({ v: 1, settings: { name: '', phone: '', currency: 'ج.م', lastBackup: null },
-  products: [], customers: [], sales: [], payments: [], expenses: [], purchases: [], offers: [], users: [], seq: 1 });
+  products: [], customers: [], sales: [], payments: [], expenses: [], purchases: [], offers: [], users: [], returns: [], suppliers: [], supPays: [], drawers: [], seq: 1 });
 // Set by the Windows app (desktop/preload.js); undefined in a browser.
 const desktop = window.clientproDesktop;
 // Set by the Android app (android-cashier); undefined elsewhere.
@@ -323,14 +323,14 @@ const num = v => { let t = digits(v).replace(/[\s٬]/g, '').replace(/٫/g, '.').
 /** Spelling-proof text for search: أرز = ارز, مكرونة = مكرونه. */
 const norm = v => digits(v).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[ً-ْـ]/g, '').trim();
 const finds = (q, ...texts) => { const k = norm(q); return !k || texts.some(t => norm(t).includes(k)); };
-const fmt = v => r2(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const fmtF = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }), fmt = v => fmtF.format(r2(v));
 const money = v => `<span class="num">${fmt(v)}</span> ${esc(db.settings.currency)}`;
 const moneyTxt = v => `${fmt(v)} ${db.settings.currency}`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dayKey = d => { d = new Date(d); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const fdate = d => new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
-const fday = d => new Date(d).toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
-const ftime = d => new Date(d).toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+const fdateF = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }), fdate = d => fdateF.format(new Date(d));
+const fdayF = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }), fday = d => fdayF.format(new Date(d));
+const ftimeF = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' }), ftime = d => ftimeF.format(new Date(d));
 
 const product = id => db.products.find(p => p.id === id);
 const customer = id => db.customers.find(c => c.id === id);
@@ -357,6 +357,13 @@ function setMe(u) { me = u; try { u ? sessionStorage.setItem('clientpro-me', u.i
 const subtotal = s => s.items.reduce((a, i) => a + i.qty * i.price, 0);
 const saleTotal = s => r2(Math.max(0, subtotal(s) - (s.discount || 0)));
 const saleCost = s => s.items.reduce((a, i) => a + i.qty * (i.cost || 0), 0);
+const returnsOf = id => db.returns.filter(r => r.saleId === id);
+/** How many pieces of line i of an invoice already came back. */
+const cameBack = (id, i) => r2(returnsOf(id).reduce((a, r) => a + r.items.filter(x => x.i === i).reduce((b, x) => b + x.qty, 0), 0));
+const returnCost = r => (r.restock ? r.items.reduce((a, i) => a + i.qty * (i.cost || 0), 0) : 0);
+const supplier = id => db.suppliers.find(x => x.id === id);
+const owedTo = id => r2(db.purchases.filter(x => x.supplierId === id).reduce((a, x) => a + x.qty * x.cost - (x.paid || 0), 0) - db.supPays.filter(x => x.supplierId === id).reduce((a, x) => a + x.amount, 0));
+const owedSuppliers = () => db.suppliers.reduce((a, x) => a + Math.max(0, owedTo(x.id)), 0);
 const saleProfit = s => r2(saleTotal(s) - saleCost(s));
 let balances = null; // worked out once, until the next save
 function balanceOf(cid) {
@@ -364,6 +371,7 @@ function balanceOf(cid) {
     balances = new Map(); const add = (id, v) => { if (id) balances.set(id, (balances.get(id) || 0) + v); };
     db.sales.forEach(s => { if (s.type === 'credit') add(s.customerId, saleTotal(s) - (s.paid || 0)); });
     db.payments.forEach(p => add(p.customerId, -p.amount));
+    db.returns.forEach(r => { if (r.mode === 'account') add(r.customerId, -r.amount); });
   }
   return r2(balances.get(cid) || 0);
 }
@@ -391,22 +399,21 @@ function period(kind) {
 const inRange = (d, [a, b]) => { d = new Date(d); return d >= a && d < b; };
 
 function summary(range) {
-  const sales = db.sales.filter(s => inRange(s.date, range));
-  const cash = sales.filter(s => s.type === 'cash').reduce((a, s) => a + saleTotal(s), 0);
-  const credit = sales.filter(s => s.type === 'credit').reduce((a, s) => a + saleTotal(s), 0);
-  const profit = sales.reduce((a, s) => a + saleProfit(s), 0);
-  const cost = sales.reduce((a, s) => a + saleCost(s), 0);
-  const discounts = sales.reduce((a, s) => a + (s.discount || 0), 0);
-  const expenses = db.expenses.filter(e => inRange(e.date, range)).reduce((a, e) => a + e.amount, 0);
-  const collected = db.payments.filter(p => inRange(p.date, range)).reduce((a, p) => a + p.amount, 0)
-    + sales.filter(s => s.type === 'credit').reduce((a, s) => a + (s.paid || 0), 0);
-  const purchases = db.purchases.filter(p => inRange(p.date, range)).reduce((a, p) => a + p.qty * p.cost, 0);
-  return { count: sales.length, cash, credit, total: cash + credit, profit, cost, discounts, expenses, net: profit - expenses, collected, purchases, cashIn: cash + collected };
+  const sales = db.sales.filter(s => inRange(s.date, range)), backs = db.returns.filter(r => inRange(r.date, range));
+  const sum = (l, f) => l.reduce((a, x) => a + f(x), 0), kind = k => sum(sales.filter(s => s.type === k), saleTotal) - sum(backs.filter(r => r.type === k), r => r.amount);
+  const cash = kind('cash'), credit = kind('credit'), returned = sum(backs, r => r.amount);
+  const cost = sum(sales, saleCost) - sum(backs, returnCost), discounts = sum(sales, s => s.discount || 0), profit = cash + credit - cost;
+  const expenses = sum(db.expenses.filter(e => inRange(e.date, range)), e => e.amount);
+  // Old debts typed in when the app was first used are not money received.
+  const collected = sum(db.payments.filter(p => !p.old && inRange(p.date, range)), p => p.amount) + sum(sales.filter(s => s.type === 'credit'), s => s.paid || 0);
+  const purchases = sum(db.purchases.filter(p => inRange(p.date, range)), p => p.qty * p.cost);
+  return { count: sales.length, cash, credit, total: cash + credit, profit, cost, discounts, returned, expenses, net: profit - expenses, collected, purchases };
 }
 
 // ---------- Icons ----------
 // Symbols in the texts below are drawn as one set of line icons, so they look the same on every phone.
 const ICONS = {
+  '↩️': 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', '🗄️': 'M3 5h18v5H3zM3 10h18v9H3zM10 7.500h4M10 14h4', '🏭': 'M3 21V10l6 4v-4l6 4V4h6v17zM8 17h.01M12 17h.01M16 17h.01', '📸': 'M4 8h3l2-3h6l2 3h3v11H4zM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z', '🖼️': 'M4 4h16v16H4zM9 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3zM20 15l-5-5L5 20',
   '🏠': 'M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5', '🛒': 'M2 3h3l2.6 12.4a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.5L21.5 7H6M10 21h.01M18 21h.01', '📒': 'M5 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5zM9 3v18M12.5 8H16M12.5 12H16',
   '📦': 'M21 8l-9-5-9 5v8l9 5 9-5zM3.3 8.2L12 13l8.7-4.8M12 13v8M7.5 5.5l9 5', '➕': 'M12 5v14M5 12h14', '🆕': 'M20 12V8l-8-5-9 5v8l9 5M3.3 8.2L12 13l8-4.6M12 13v8M19 15v6M16 18h6', '📊': 'M4 20V10M10 20V4M16 20v-7M22 20H2', '📷': 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8v8M12 8v8M16 8v8',
   '🎁': 'M4 12v9h16v-9M2 7h20v5H2zM12 21V7M12 7H8a2.5 2.5 0 1 1 2.5-3C11.5 5 12 7 12 7zM12 7h4a2.5 2.5 0 1 0-2.5-3C12.500 5 12 7 12 7z', '👤': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', '🖨️': 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z', '📤': 'M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M12 15V3M7.500 7.500L12 3l4.500 4.500',
@@ -476,10 +483,13 @@ screens.home = () => {
     ${mini('📷', 'سكان وبيع', 'sell', 'data-act="homeScan"')}
     ${mini('💵', 'استلمت دفعة', 'credit', 'data-act="payment"')}
     ${owner ? mini('🚚', 'بضاعة وصلت', 'goods', 'data-act="restock"') + mini('🧾', 'مصروف', 'spend', 'data-act="expense"') : ''}
+    ${canReturn() ? mini('↩️', 'مرتجع', 'spend', 'data-act="findReturn"') : ''}
+    ${mini('🗄️', openDrawer() ? 'قفّل الدرج' : 'افتح الدرج', 'profit', 'data-go="drawer"')}
   </div>
   ${owner ? `<button class="today" data-go="more"><div class="grow"><small>مبيعات النهارده (${t.count} فاتورة)</small><div class="v">${money(t.total)}</div></div>
     <div class="side"><small>الربح</small><b>${money(t.net)}</b></div><div class="side">📊<small style="display:block">التقارير</small></div></button>` : ''}
   ${owner ? `<div class="card item" data-go="customers" style="padding:14px"><div class="dot c-credit">📒</div><div class="grow"><div class="t">ليك عند الناس</div><div class="s">${owe ? `${owe} عميل عليهم آجل` : 'مفيش حد عليه فلوس'}</div></div><div class="amt" style="font-size:20px;color:var(--warn)">${money(owedTotal())}</div></div>` : ''}
+  ${owner && owedSuppliers() > 0 ? `<div class="card item" data-act="goSuppliers" style="padding:14px"><div class="dot c-spend">🏭</div><div class="grow"><div class="t">عليك للموردين</div><div class="s">${db.suppliers.filter(x => owedTo(x.id) > 0).length} مورد</div></div><div class="amt" style="font-size:20px;color:var(--bad)">${money(owedSuppliers())}</div></div>` : ''}
   ${owner && low.length ? `<div class="card item" data-go="products" style="padding:14px"><div class="dot c-spend">⚠️</div><div class="grow"><div class="t">${low.length} صنف قرب يخلص</div><div class="s">${low.slice(0, 4).map(p => esc(p.name)).join('، ')}</div></div></div>` : ''}
   ${recentSales(5)}`;
 };
@@ -489,16 +499,46 @@ function recentSales(n) {
   if (!list.length) return '';
   return `<div class="card"><h2>آخر المبيعات</h2><div class="list">${list.map(saleItem).join('')}</div></div>`;
 }
+const backIds = () => new Set(db.returns.map(r => r.saleId));
 const saleItem = s => {
   const c = customer(s.customerId);
   return `<div class="item" data-sale="${s.id}"><div class="dot ${s.type === 'cash' ? 'c-sell' : 'c-credit'}">${s.type === 'cash' ? '💵' : '📒'}</div>
     <div class="grow"><div class="t">${esc(s.items.map(i => (i.qty > 1 ? fmt(i.qty) + '× ' : '') + i.name).join('، '))}</div>
     <div class="s">${fday(s.date)} ${ftime(s.date)}${c ? ' • ' + esc(c.name) : ''}${s.user ? ' • ' + esc(s.user) : ''}${s.discount ? ' • خصم ' + moneyTxt(s.discount) : ''}</div></div>
-    <div><div class="amt">${money(saleTotal(s))}</div><span class="pill ${s.type === 'cash' ? 'good' : 'warn'}">${s.type === 'cash' ? 'كاش' : 'آجل'}</span></div></div>`;
+    <div><div class="amt">${money(saleTotal(s))}</div><span class="pill ${s.type === 'cash' ? 'good' : 'warn'}">${s.type === 'cash' ? 'كاش' : 'آجل'}</span>${backIds().has(s.id) ? ' <span class="pill bad">مرتجع</span>' : ''}</div></div>`;
 };
 
+// ---------- Product photos ----------
+// Small pictures kept beside the data (IndexedDB), so saving a sale stays fast.
+let photos = {}, photoDb = null;
+const photoReady = new Promise(done => {
+  try {
+    const r = indexedDB.open('clientpro-photos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('p'); r.onerror = () => done();
+    r.onsuccess = () => { photoDb = r.result; const c = photoDb.transaction('p').objectStore('p').openCursor(); c.onerror = () => done();
+      c.onsuccess = () => { const x = c.result; if (x) { photos[x.key] = x.value; x.continue(); } else done(); }; };
+  } catch (e) { done(); }
+});
+/** Resolves to false when the picture could not be kept. */
+const writePhotos = f => new Promise(ok => { if (!photoDb) return ok(false); try { const t = photoDb.transaction('p', 'readwrite'); f(t.objectStore('p')); t.oncomplete = () => ok(true); t.onerror = t.onabort = () => ok(false); } catch (e) { ok(false); } });
+let photoCopy;
+function copyPhotos() { const b = android || desktop; if (!b || !b.savePhotos) return; clearTimeout(photoCopy); photoCopy = setTimeout(() => b.savePhotos(JSON.stringify({ app: 'clientpro-photos', photos })), 1500); }
+async function setPhoto(id, url) {
+  if (url) photos[id] = url; else delete photos[id];
+  const ok = await writePhotos(o => url ? o.put(url, id) : o.delete(id)); copyPhotos();
+  if (!ok && url) toast('الصورة ما اتحفظتش. المساحة ممكن تكون مليانة.');
+}
+async function setAllPhotos(all) { photos = { ...all }; await writePhotos(o => { o.clear(); Object.entries(photos).forEach(([k, v]) => o.put(v, k)); }); copyPhotos(); }
+function shrink(src, w, h) { const c = document.createElement('canvas'), n = Math.min(w, h); c.width = c.height = 240; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 240, 240); x.drawImage(src, (w - n) / 2, (h - n) / 2, n, n, 0, 0, 240, 240); return c.toDataURL('image/jpeg', .72); }
+function pickPhoto(onPhoto) {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*';
+  i.onchange = () => { const f = i.files[0]; if (!f) return; const u = URL.createObjectURL(f), im = new Image();
+    im.onload = () => { onPhoto(shrink(im, im.naturalWidth, im.naturalHeight)); URL.revokeObjectURL(u); }; im.onerror = () => { toast('الملف ده مش صورة'); URL.revokeObjectURL(u); }; im.src = u; };
+  i.click();
+}
+
 const HUES = ['#1d4ed8', '#0a8f4e', '#d9600a', '#6d3bd1', '#c8233a', '#0e7c93', '#a8458f', '#7a5b13'];
-const ava = (p, cls = 'ava') => { let h = 0; for (const c of p.name) h = (h * 31 + c.codePointAt(0)) >>> 0; return `<span class="${cls}" style="background:${HUES[h % HUES.length]}">${esc([...p.name.trim().replace(/^ال(?=..)/, '')][0] || '؟')}</span>`; };
+const ava = (p, cls = 'ava') => { if (photos[p.id]) return `<img class="${cls}" src="${photos[p.id]}" alt="" style="object-fit:cover">`; let h = 0; for (const c of p.name) h = (h * 31 + c.codePointAt(0)) >>> 0; return `<span class="${cls}" style="background:${HUES[h % HUES.length]}">${esc([...p.name.trim().replace(/^ال(?=..)/, '')][0] || '؟')}</span>`; };
 
 // --- Sell ---
 let cart = null;
@@ -647,9 +687,9 @@ function doneSheet(s) {
 let creditQ = '';
 /** Days since an owing customer last paid (or first took goods, if never). */
 function daysOwing(cid) {
-  const paid = db.payments.filter(p => p.customerId === cid).map(p => p.date), sales = db.sales.filter(s => s.customerId === cid && s.type === 'credit');
+  const paid = db.payments.filter(p => p.customerId === cid && !p.old).map(p => p.date), sales = db.sales.filter(s => s.customerId === cid && s.type === 'credit');
   sales.forEach(s => { if (s.paid > 0) paid.push(s.date); });
-  const from = paid.length ? paid.sort()[paid.length - 1] : sales.map(s => s.date).sort()[0];
+  const from = paid.length ? paid.sort()[paid.length - 1] : [...sales.map(s => s.date), ...db.payments.filter(p => p.customerId === cid && p.old).map(p => p.date)].sort()[0];
   return from ? Math.floor((Date.now() - new Date(from)) / 864e5) : 0;
 }
 function creditList() {
@@ -677,7 +717,9 @@ function statement(cid) {
     rows.push({ date: s.date, t: `سحب بضاعة #${s.no}`, debit: saleTotal(s), credit: 0, sale: s.id });
     if (s.paid > 0) rows.push({ date: s.date, t: 'دفع وقت السحب', debit: 0, credit: s.paid });
   });
-  db.payments.filter(p => p.customerId === cid).forEach(p => rows.push({ date: p.date, t: (p.note ? 'دفعة: ' + p.note : 'دفعة') + (p.user ? ` (${p.user})` : ''), debit: 0, credit: p.amount, pay: p.id }));
+  db.payments.filter(p => p.customerId === cid && p.old).forEach(p => rows.push({ date: p.date, t: 'دين قديم', debit: -p.amount, credit: 0, pay: p.id }));
+  db.payments.filter(p => p.customerId === cid && !p.old).forEach(p => rows.push({ date: p.date, t: (p.note ? 'دفعة: ' + p.note : 'دفعة') + (p.user ? ` (${p.user})` : ''), debit: 0, credit: p.amount, pay: p.id }));
+  db.returns.filter(r => r.customerId === cid && r.mode === 'account').forEach(r => rows.push({ date: r.date, t: `مرتجع من فاتورة #${r.no}`, debit: 0, credit: r.amount, sale: r.saleId }));
   rows.sort((a, b) => a.date.localeCompare(b.date) || b.debit - a.debit);
   let bal = 0; rows.forEach(r => { bal = r2(bal + r.debit - r.credit); r.bal = bal; });
   return rows;
@@ -702,6 +744,7 @@ screens.customer = id => {
     <div class="amt" style="color:${r.credit ? 'var(--good)' : 'var(--warn)'}">${r.credit ? '−' : '+'} ${money(r.credit || r.debit)}</div></div>`).join('')}</div>`
     : '<p class="muted">لسه مفيش حركات</p>'}</div>
   <div class="grid2 no-print"><button class="btn ghost" data-act="editCustomer" data-id="${id}">تعديل البيانات</button>
+    ${isOwner() ? `<button class="btn ghost" data-act="oldDebt" data-id="${id}">+ دين قديم عليه</button>` : ''}
     ${isOwner() ? `<button class="btn danger" data-act="delCustomer" data-id="${id}">حذف العميل</button>` : ''}</div>`;
 };
 const waNum = p => { let d = String(p).replace(/[٠-٩]/g, x => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, ''); if (d.startsWith('00')) d = d.slice(2); else if (d.startsWith('0')) d = '20' + d.slice(1); return d; };
@@ -718,7 +761,8 @@ function stockList() {
 }
 screens.products = () => {
   const owner = isOwner(), low = db.products.filter(p => p.qty <= (p.low ?? 3)).length;
-  const seg = `<div class="seg"><button data-stock="items" class="${stockTab === 'items' ? 'on' : ''}">📦 الأصناف</button><button data-stock="offers" class="${stockTab === 'offers' ? 'on' : ''}">🎁 العروض</button></div>`;
+  const seg = `<div class="seg"><button data-stock="items" class="${stockTab === 'items' ? 'on' : ''}">📦 الأصناف</button><button data-stock="offers" class="${stockTab === 'offers' ? 'on' : ''}">🎁 العروض</button>${owner ? `<button data-stock="suppliers" class="${stockTab === 'suppliers' ? 'on' : ''}">🏭 الموردين</button>` : ''}</div>`;
+  if (stockTab === 'suppliers' && owner) return seg + suppliersList();
   if (stockTab === 'offers') return seg + offersList();
   const list = db.products;
   return `${seg}
@@ -728,6 +772,100 @@ screens.products = () => {
   ${list.length > 8 ? `<input class="in" id="stockQ" placeholder="🔍 اسم الصنف أو السيريال" value="${esc(stockQ)}" autocomplete="off">` : ''}
   <div class="card" id="stockList">${stockList()}</div>`;
 };
+
+// --- Suppliers ---
+function suppliersList() {
+  const list = db.suppliers.map(x => ({ x, b: owedTo(x.id) })).sort((a, b) => b.b - a.b || a.x.name.localeCompare(b.x.name, 'ar'));
+  return `<div class="stats"><div class="stat hero" style="--hero:var(--spend)"><div class="label">عليك للموردين</div><div class="value">${money(owedSuppliers())}</div><div class="label">${list.filter(i => i.b > 0).length} مورد ليهم فلوس</div></div></div>
+  <div class="grid2"><button class="btn" data-act="newSupplier">+ مورد جديد</button><button class="btn soft" data-act="restock">🚚 بضاعة وصلت</button></div>
+  <div class="card">${list.length ? `<div class="list">${list.map(({ x, b }) => `<div class="item" data-supplier="${x.id}"><div class="dot c-spend">🏭</div><div class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.phone || '')}</div></div>
+    ${b > 0 ? `<div class="amt" style="color:var(--bad)">${money(b)}</div>` : b < 0 ? `<span class="pill good">ليك ${moneyTxt(-b)}</span>` : '<span class="pill good">مسدد</span>'}</div>`).join('')}</div>` : empty('🏭', 'ضيف الموردين، ولما البضاعة توصل سجّل دفعت كاش ولا على الحساب', 'إضافة مورد', 'newSupplier')}</div>`;
+}
+function supplierRows(id) {
+  const rows = [];
+  db.purchases.filter(x => x.supplierId === id).forEach(x => { rows.push({ date: x.date, t: `بضاعة: ${fmt(x.qty)} ${x.name}`, debit: r2(x.qty * x.cost), credit: 0 }); if (x.paid > 0) rows.push({ date: x.date, t: 'دفعت وقتها', debit: 0, credit: x.paid }); });
+  db.supPays.filter(x => x.supplierId === id).forEach(x => rows.push(x.old ? { date: x.date, t: 'دين قديم', debit: -x.amount, credit: 0, spay: x.id } : { date: x.date, t: x.note ? 'دفعت: ' + x.note : 'دفعت له', debit: 0, credit: x.amount, spay: x.id }));
+  rows.sort((a, b) => a.date.localeCompare(b.date) || b.debit - a.debit); let bal = 0; rows.forEach(r => { bal = r2(bal + r.debit - r.credit); r.bal = bal; }); return rows;
+}
+screens.supplier = id => {
+  const x = supplier(id); if (!x) return empty('🏭', 'المورد ده اتمسح');
+  const b = owedTo(id), rows = supplierRows(id);
+  return `<div class="card" style="text-align:center"><div class="muted">${b > 0 ? 'عليك له' : b < 0 ? 'ليك عنده (دافع زيادة)' : 'الحساب مسدد'}</div><div class="big" style="font-size:34px;color:${b > 0 ? 'var(--bad)' : 'var(--good)'}">${money(Math.abs(b))}</div>${x.phone ? `<div class="muted num">${esc(x.phone)}</div>` : ''}</div>
+  <div class="grid2"><button class="btn red" data-act="paySupplier" data-id="${id}">💵 دفعت له</button><button class="btn soft" data-act="restockFrom" data-id="${id}">🚚 بضاعة منه</button>
+    <button class="btn ghost" data-act="oldOwed" data-id="${id}">+ دين قديم ليه</button><button class="btn ghost" data-act="editSupplier" data-id="${id}">تعديل</button></div>
+  ${rows.length ? `<div class="grid2"><button class="btn ghost" data-act="shareSupplier" data-id="${id}">📤 ابعت الكشف</button><button class="btn ghost" data-act="printSupplier" data-id="${id}">🖨️ اطبعه</button></div>` : ''}
+  <div class="card"><h2>كشف الحساب</h2>${rows.length ? `<div class="list">${[...rows].reverse().map(r => `<div class="item" ${r.spay ? `data-delspay="${r.spay}"` : ''}><div class="dot ${r.credit ? 'c-sell' : 'c-spend'}">${r.credit ? '💵' : '🚚'}</div><div class="grow"><div class="t">${esc(r.t)}</div><div class="s">${fdate(r.date)} • الباقي بعدها ${moneyTxt(r.bal)}</div></div><div class="amt" style="color:${r.credit ? 'var(--good)' : 'var(--bad)'}">${r.credit ? '−' : '+'} ${money(r.credit || r.debit)}</div></div>`).join('')}</div>` : '<p class="muted">لسه مفيش حركات</p>'}</div>
+  <button class="btn danger" data-act="delSupplier" data-id="${id}">حذف المورد</button>`;
+};
+function supplierSheet(x, after) {
+  const isNew = !x; x = x || { name: '', phone: '' };
+  sheet(`<h3>🏭 ${isNew ? 'مورد جديد' : 'تعديل المورد'}</h3><div class="stack"><label class="f">الاسم<input class="in" id="sN" value="${esc(x.name)}"></label><label class="f">التليفون (اختياري)<input class="in" id="sP" inputmode="tel" value="${esc(x.phone || '')}"></label>
+    ${isNew ? '<label class="f">عليك له كام من قبل كده؟ (اختياري)<input class="in" id="sO" inputmode="decimal" placeholder="0"></label>' : ''}<button class="btn" id="sSave">حفظ</button><button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    s.querySelector('#sSave').onclick = () => { const name = s.querySelector('#sN').value.trim(); if (!name) return toast('اكتب اسم المورد');
+      x.name = name; x.phone = s.querySelector('#sP').value.trim(); if (isNew) { x.id = uid(); db.suppliers.push(x); const o = num(s.querySelector('#sO').value); if (o > 0) db.supPays.push({ id: uid(), supplierId: x.id, amount: -r2(o), old: true, date: new Date().toISOString() }); }
+      save(); closeSheet(); after ? after(x) : render(); toast('اتحفظ ✅'); };
+  });
+}
+const drawerBox = (id, on = true) => `<label class="row" style="min-height:44px"><input type="checkbox" id="${id}" style="width:22px;height:22px" ${on ? 'checked' : ''}> من فلوس الدرج</label>`;
+function paySupplierSheet(x) {
+  const b = Math.max(0, owedTo(x.id));
+  sheet(`<h3>💵 دفعت لـ ${esc(x.name)}</h3>${b ? `<p class="muted">عليك له ${moneyTxt(b)}</p>` : ''}<div class="stack"><label class="f">دفعت كام؟<input class="in" id="spA" inputmode="decimal" placeholder="${b ? fmt(b) : ''}"></label>
+    ${b ? '<div class="chips"><button class="chip" data-f="1">الكل</button><button class="chip" data-f="0.5">النص</button><button class="chip" data-f="0.25">الربع</button></div>' : ''}<label class="f">ملاحظة (اختياري)<input class="in" id="spN"></label>${drawerBox('spD')}
+    <button class="btn red" id="spOk">سجّل</button><button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    s.querySelectorAll('[data-f]').forEach(c => { c.onclick = () => { s.querySelector('#spA').value = r2(b * +c.dataset.f); }; });
+    s.querySelector('#spOk').onclick = () => { const a = num(s.querySelector('#spA').value); if (a <= 0) return toast('اكتب المبلغ');
+      db.supPays.push({ id: uid(), supplierId: x.id, amount: r2(a), date: new Date().toISOString(), note: s.querySelector('#spN').value.trim(), drawer: s.querySelector('#spD').checked, ...by() });
+      save(); closeSheet(); render(); const l = owedTo(x.id); toast(l > 0 ? `اتسجل ✅ باقي عليك ${moneyTxt(l)}` : 'اتسجل ✅ الحساب اتقفل'); };
+  });
+}
+function oldDebtSheet(title, onOk) {
+  sheet(`<h3>${title}</h3><div class="stack"><p class="muted">فلوس من قبل ما تستخدم التطبيق. مش بتتحسب بيع ولا بضاعة.</p><label class="f">كام؟<input class="in" id="oA" inputmode="decimal"></label><button class="btn" id="oOk">حفظ</button><button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    s.querySelector('#oOk').onclick = () => { const a = num(s.querySelector('#oA').value); if (a <= 0) return toast('اكتب المبلغ'); onOk({ id: uid(), amount: -r2(a), old: true, date: new Date().toISOString(), ...by() }); save(); closeSheet(); render(); toast('اتسجل ✅'); };
+  });
+}
+
+// --- Cash drawer ---
+const openDrawer = () => db.drawers.find(d => !d.closed);
+/** Every pound that went in or out of the drawer since it was opened. */
+function drawerMoves(d) {
+  const r = [new Date(d.opened), d.closed ? new Date(d.closed) : new Date(8.64e15)], sum = (l, f) => r2(l.filter(x => inRange(x.date, r)).reduce((a, x) => a + f(x), 0));
+  return [['بيع كاش', sum(db.sales.filter(s => s.type === 'cash'), saleTotal)], ['مقدم من بيع آجل', sum(db.sales.filter(s => s.type === 'credit'), s => s.paid || 0)], ['دفعات من العملاء', sum(db.payments.filter(p => !p.old), p => p.amount)],
+    ['مرتجع كاش', -sum(db.returns.filter(x => x.mode === 'cash'), x => x.amount)], ['مصاريف', -sum(db.expenses.filter(e => e.drawer !== false), e => e.amount)],
+    ['دفعت للموردين', -sum(db.supPays.filter(x => !x.old && x.drawer !== false), x => x.amount)], ['بضاعة كاش', -sum(db.purchases.filter(x => x.paid > 0 && x.drawer !== false), x => x.paid)]].filter(x => x[1]);
+}
+const drawerExpected = d => r2(d.start + drawerMoves(d).reduce((a, x) => a + x[1], 0));
+const diffText = n => Math.abs(n) < .01 ? 'مظبوط' : n > 0 ? `زيادة ${moneyTxt(n)}` : `عجز ${moneyTxt(-n)}`;
+screens.drawer = () => {
+  const d = openDrawer(), owner = isOwner(), past = db.drawers.filter(x => x.closed).sort((a, b) => b.closed.localeCompare(a.closed)).slice(0, 30);
+  return `${d ? `<div class="stats"><div class="stat hero" style="--hero:var(--fg);color:var(--bg)"><div class="label">الدرج مفتوح من ${fday(d.opened)} ${ftime(d.opened)}</div><div class="value">${owner ? money(drawerExpected(d)) : 'شغال'}</div><div class="label">${owner ? 'المفروض يبقى فيه دلوقتي' : 'عدّ الفلوس وقفّله آخر اليوم'}</div></div></div>
+  ${owner ? `<div class="card"><div class="sumrow"><span>فكة أول اليوم</span><b>${money(d.start)}</b></div>${drawerMoves(d).map(([n, v]) => `<div class="sumrow"><span>${n}</span><b style="color:${v > 0 ? 'var(--good)' : 'var(--bad)'}">${v > 0 ? '+' : '−'} ${money(Math.abs(v))}</b></div>`).join('')}</div>` : ''}
+  <button class="btn" data-act="closeDrawer">🗄️ عدّ وقفّل الدرج</button>` : `<div class="card">${empty('🗄️', 'اكتب الفكة اللي في الدرج أول اليوم، وآخر اليوم عدّه والتطبيق يقولك مظبوط ولا فيه عجز', 'افتح الدرج', 'openDrawer')}</div>`}
+  ${owner && past.length ? `<div class="card"><h2>التقفيلات اللي فاتت</h2><div class="list">${past.map(x => `<div class="item" data-drawer="${x.id}"><div class="dot ${Math.abs(x.diff) < .01 ? 'c-sell' : x.diff > 0 ? 'c-credit' : 'c-spend'}">🗄️</div><div class="grow"><div class="t">${fday(x.closed)} ${ftime(x.closed)}</div><div class="s">عدّ ${moneyTxt(x.counted)}${x.user ? ' • ' + esc(x.user) : ''}</div></div><span class="pill ${Math.abs(x.diff) < .01 ? 'good' : x.diff > 0 ? 'warn' : 'bad'}">${diffText(x.diff)}</span></div>`).join('')}</div></div>` : ''}`;
+};
+function openDrawerSheet() {
+  const last = db.drawers.filter(x => x.closed).sort((a, b) => b.closed.localeCompare(a.closed))[0];
+  sheet(`<h3>🗄️ فتح الدرج</h3><div class="stack"><label class="f">فيه كام فكة دلوقتي؟<input class="in" id="dS" inputmode="decimal" value="${last ? last.left || '' : ''}" placeholder="0"></label><button class="btn" id="dO">افتح</button><button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    s.querySelector('#dO').onclick = () => { if (openDrawer()) return closeSheet(); db.drawers.push({ id: uid(), opened: new Date().toISOString(), start: r2(num(s.querySelector('#dS').value)), openedBy: me ? me.name : '' }); save(); closeSheet(); render(); toast('الدرج اتفتح ✅'); };
+  });
+}
+function closeDrawerSheet() {
+  const d = openDrawer(); if (!d) return openDrawerSheet();
+  const owner = isOwner(), want = drawerExpected(d);
+  sheet(`<h3>🗄️ تقفيل الدرج</h3><div class="stack">${owner ? `<div class="sumrow"><span>المفروض فيه</span><b>${money(want)}</b></div>` : ''}<label class="f">عدّيت كام فعلاً؟<input class="in" id="dC" inputmode="decimal"></label><div id="dD" style="text-align:center;font-weight:800;font-size:20px;min-height:30px"></div>
+    <label class="f">هتسيب كام فكة لبكرة؟ (اختياري)<input class="in" id="dL" inputmode="decimal" placeholder="0"></label><label class="f">ملاحظة (اختياري)<input class="in" id="dN"></label><button class="btn" id="dOk">قفّل الدرج</button><button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    const q = x => s.querySelector(x); let typed = false;
+    q('#dC').oninput = () => { typed = q('#dC').value.trim() !== ''; if (!owner) return; const n = r2(num(q('#dC').value) - want); q('#dD').textContent = typed ? diffText(n) : ''; q('#dD').style.color = Math.abs(n) < .01 ? 'var(--good)' : n > 0 ? 'var(--warn)' : 'var(--bad)'; };
+    q('#dOk').onclick = () => { if (!typed) return toast('عدّ الفلوس واكتب المبلغ'); const c = r2(num(q('#dC').value)), l = r2(num(q('#dL').value)); if (l > c) return toast('الفكة أكتر من اللي في الدرج');
+      const lines = drawerMoves(d), exp = drawerExpected(d); Object.assign(d, { closed: new Date().toISOString(), lines, expected: exp, counted: c, diff: r2(c - exp), left: l, note: q('#dN').value.trim(), ...by() });
+      save(); closeSheet(); render(); owner ? drawerView(d) : toast('الدرج اتقفل ✅'); };
+  });
+}
+async function drawerView(d) {
+  const img = (await drawerCard(d)).toDataURL('image/png');
+  sheet(`<img src="${img}" alt="تقفيل الدرج ${esc(diffText(d.diff))}" style="display:block;margin:0 auto;max-width:100%;max-height:58vh;border-radius:12px"><div class="grid2" style="margin-top:12px"><button class="btn soft" id="dvP">🖨️ اطبع</button><button class="btn soft" id="dvS">📤 ابعت</button></div><button class="btn ghost block" data-close style="margin-top:10px">قفل</button>`, s => {
+    s.querySelector('#dvP').onclick = () => printImages([img], '72mm'); s.querySelector('#dvS').onclick = () => shareImage(img, `الدرج-${dayKey(d.closed)}.png`);
+  });
+}
 
 // --- Offers ---
 const offerLive = o => !o.off && (!o.until || dayKey(new Date()) <= o.until);
@@ -862,7 +1000,8 @@ function sellersTable(range) {
   const by = {}, row = (id, name) => by[id || ''] = by[id || ''] || { name: name || 'من غير اسم', n: 0, cash: 0, credit: 0, got: 0 };
   db.users.forEach(u => row(u.id, u.name));
   db.sales.filter(s => inRange(s.date, range)).forEach(s => { const r = row(s.userId, s.user); r.n++; r[s.type] += saleTotal(s); if (s.type === 'credit') r.got += s.paid || 0; });
-  db.payments.filter(p => inRange(p.date, range)).forEach(p => { row(p.userId, p.user).got += p.amount; });
+  db.payments.filter(p => !p.old && inRange(p.date, range)).forEach(p => { row(p.userId, p.user).got += p.amount; });
+  db.returns.filter(r => inRange(r.date, range)).forEach(r => { const x = row(r.userId, r.user); x[r.type] -= r.amount; if (r.mode === 'cash' && r.type === 'credit') x.got -= r.amount; });
   const l = Object.values(by);
   return tbl(['البائع', 'فواتير', 'كاش', 'آجل', 'حصّل من الآجل', 'في الدرج'], l.map(r => [esc(r.name), r.n, fmt(r.cash), fmt(r.credit), fmt(r.got), `<b>${fmt(r.cash + r.got)}</b>`]));
 }
@@ -893,6 +1032,7 @@ function daily(range) {
   const d = k => days[k] = days[k] || { k, sales: 0, cash: 0, credit: 0, profit: 0, exp: 0, disc: 0 };
   db.sales.filter(s => inRange(s.date, range)).forEach(s => { const x = d(dayKey(s.date)); const t = saleTotal(s);
     x.sales += t; x[s.type] += t; x.profit += saleProfit(s); x.disc += s.discount || 0; });
+  db.returns.filter(r => inRange(r.date, range)).forEach(r => { const x = d(dayKey(r.date)); x.sales -= r.amount; x[r.type] -= r.amount; x.profit -= r.amount - returnCost(r); });
   db.expenses.filter(e => inRange(e.date, range)).forEach(e => d(dayKey(e.date)).exp += e.amount);
   return Object.values(days).sort((a, b) => b.k.localeCompare(a.k));
 }
@@ -911,6 +1051,7 @@ function reportBody(range) {
       <div class="stat warn"><div class="label">بيع آجل</div><div class="value">${money(s.credit)}</div></div>
       <div class="stat"><div class="label">الخصومات</div><div class="value">${money(s.discounts)}</div></div>
       <div class="stat bad"><div class="label">المصاريف</div><div class="value">${money(s.expenses)}</div></div>
+      <div class="stat bad"><div class="label">المرتجع</div><div class="value">${money(s.returned)}</div></div>
       <div class="stat"><div class="label">اتحصّل من الآجل</div><div class="value">${money(s.collected)}</div></div>
       <div class="stat"><div class="label">مشتريات بضاعة</div><div class="value">${money(s.purchases)}</div></div></div>`;
     if (rep.kind === 'daily') return `${stats}<div class="card"><h2>الأرباح يوم بيوم</h2>${dayTable}</div>`;
@@ -921,11 +1062,12 @@ function reportBody(range) {
       <div class="card"><h2>الأرباح يوم بيوم</h2>${dayTable}</div>
       ${db.users.length ? `<div class="card"><h2>البائعين</h2>${sellersTable(range)}</div>` : ''}
       <div class="card"><h2>المبيعات</h2>${tbl(['التاريخ', '#', 'النوع', 'العميل', 'الأصناف', 'خصم', 'الصافي', 'الربح'],
-        sales.map(x => [fdate(x.date), x.no, x.type === 'cash' ? 'كاش' : 'آجل', esc(customer(x.customerId)?.name || ''),
+        sales.slice(0, 500).map(x => [fdate(x.date), x.no, x.type === 'cash' ? 'كاش' : 'آجل', esc(customer(x.customerId)?.name || ''),
           esc(x.items.map(i => fmt(i.qty) + '× ' + i.name).join('، ')), x.discount ? m(x.discount) : '', m(saleTotal(x)), m(saleProfit(x))]),
-        ['الإجمالي', '', '', '', '', m(s.discounts), m(s.total), m(s.profit)])}</div>
+        ['الإجمالي', '', '', '', '', m(s.discounts), m(sales.reduce((a, x) => a + saleTotal(x), 0)), m(sales.reduce((a, x) => a + saleProfit(x), 0))])}${sales.length > 500 ? `<p class="muted">آخر 500 فاتورة من ${sales.length}. الإجمالي محسوب على الكل.</p>` : ''}</div>
+      ${db.returns.some(r => inRange(r.date, range)) ? `<div class="card"><h2>المرتجعات</h2>${tbl(['التاريخ', 'فاتورة', 'الأصناف', 'القيمة', 'إزاي'], db.returns.filter(r => inRange(r.date, range)).map(r => [fdate(r.date), '#' + r.no, esc(r.items.map(i => fmt(i.qty) + '× ' + i.name).join('، ')), m(r.amount), r.mode === 'cash' ? 'كاش' : 'من الحساب']), ['الإجمالي', '', '', m(s.returned), ''])}</div>` : ''}
       <div class="card"><h2>المشتريات (بضاعة وصلت)</h2>${tbl(['التاريخ', 'الصنف', 'المورد', 'الكمية', 'سعر الشراء', 'الإجمالي'],
-        buys.map(x => [fdate(x.date), esc(x.name), esc(x.supplier || ''), fmt(x.qty), m(x.cost), m(x.qty * x.cost)]), ['الإجمالي', '', '', '', '', m(s.purchases)])}</div>
+        buys.map(x => [fdate(x.date), esc(x.name), esc(supplier(x.supplierId)?.name || x.supplier || ''), fmt(x.qty), m(x.cost), m(x.qty * x.cost)]), ['الإجمالي', '', '', '', '', m(s.purchases)])}</div>
       <div class="card"><h2>المصاريف حسب النوع</h2>${tbl(['النوع', 'المبلغ'], Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => [esc(k), m(v)]), ['الإجمالي', m(s.expenses)])}</div>`;
   }
   if (rep.kind === 'customers') {
@@ -959,7 +1101,7 @@ screens.settings = () => `
     <button class="btn" data-act="saveSettings">حفظ</button></div>
   <div class="card stack"><h2>البائعين</h2>
     ${db.users.length ? `<div class="list">${db.users.map(u => `<div class="item" data-user="${u.id}"><div class="dot">${u.role === 'owner' ? '👑' : '🧑‍💼'}</div><div class="grow"><div class="t">${esc(u.name)}</div>
-      <div class="s">${u.role === 'owner' ? 'صاحب المحل: كل حاجة' : 'بائع: بيع وآجل' + (u.disc ? ' وخصم' : '')}</div></div><span>‹</span></div>`).join('')}</div>`
+      <div class="s">${u.role === 'owner' ? 'صاحب المحل: كل حاجة' : 'بائع: بيع وآجل' + (u.disc ? ' وخصم' : '') + (u.ret ? ' ومرتجع' : '')}</div></div><span>‹</span></div>`).join('')}</div>`
       : '<p class="muted">لو فيه كذا حد بيبيع، اعمل لكل واحد اسم ورقم سري. البائع يبيع ويحصّل بس، وانت تشوف كل واحد باع بكام.</p>'}
     <div class="grid2"><button class="btn soft" data-act="newUser">+ ${db.users.length ? 'بائع جديد' : 'شغّل البائعين'}</button>${db.users.length ? '<button class="btn ghost" data-act="usersOff">إلغاء النظام</button>' : ''}</div></div>
   <div class="card stack"><h2>النسخ الاحتياطي</h2>
@@ -976,6 +1118,7 @@ ${desktop ? `  <div class="card stack"><h2>النسخ التلقائية</h2><p 
 function productSheet(p, preset, after) {
   const isNew = !p; p = p || { name: '', cost: 0, price: 0, qty: 0, low: 3, code: preset || '' };
   sheet(`<h3>${isNew ? '🆕 إضافة صنف' : 'تعديل الصنف'}</h3><div class="stack">
+    <div class="row"><div id="pPic"></div><div class="grow"><div class="grid2"><button class="btn soft" id="pCam" type="button">📸 صوّر</button><button class="btn soft" id="pGal" type="button">🖼️ من الصور</button></div><button class="linkish" id="pNoPic" type="button" hidden style="color:var(--bad)">شيل الصورة</button></div></div>
     <label class="f">السيريال / الباركود<div class="find"><input class="in num" id="pCode" value="${esc(p.code || '')}" placeholder="سكان، أو سيبه فاضي يتعمل لوحده"><button class="btn soft scan-btn" id="pScan" type="button" aria-label="سكان السيريال">📷</button></div></label>
     <label class="f">اسم الصنف<input class="in" id="pName" value="${esc(p.name)}"></label>
     <div class="grid2"><label class="f">سعر البيع<input class="in" id="pPrice" inputmode="decimal" value="${p.price || ''}"></label>
@@ -989,6 +1132,10 @@ function productSheet(p, preset, after) {
     setTimeout(() => { if (isNew || !p.name) q('#pName').focus(); else document.activeElement && document.activeElement.blur(); }, 80);
     const upd = () => { const c = num(q('#pCost').value), pr = num(q('#pPrice').value); q('#pMargin').textContent = pr && c ? `ربح القطعة ${moneyTxt(pr - c)}` : ''; };
     q('#pCost').oninput = upd; q('#pPrice').oninput = upd; upd();
+    let pic = isNew ? '' : photos[p.id] || '';
+    const showPic = () => { q('#pPic').innerHTML = `<div class="ava" style="width:84px;height:84px;border-radius:20px;display:grid;place-items:center;background:var(--bg);color:var(--muted);overflow:hidden;font-size:32px">${pic ? `<img src="${pic}" alt="صورة الصنف" style="width:84px;height:84px;object-fit:cover">` : '🖼️'}</div>`; q('#pNoPic').hidden = !pic; };
+    showPic(); const got = u => { pic = u; showPic(); };
+    q('#pCam').onclick = () => openScanner(got, { title: 'صورة الصنف', photo: true }); q('#pGal').onclick = () => pickPhoto(got); q('#pNoPic').onclick = () => got('');
     q('#pScan').onclick = () => openScanner(code => { q('#pCode').value = code; q('#pName').focus(); }, { title: 'سكان سيريال الصنف' });
     q('#pCode').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); q('#pName').focus(); } };
     const keep = again => {
@@ -998,10 +1145,11 @@ function productSheet(p, preset, after) {
       if (same && same !== p) return toast(`السيريال ده متسجل على ${same.name}`);
       Object.assign(p, { name, code, cost: num(q('#pCost').value), price: num(q('#pPrice').value), qty: num(q('#pQty').value), low: num(q('#pLow').value) });
       if (isNew) { p.id = uid(); db.products.push(p); }
+      if (pic !== (photos[p.id] || '')) setPhoto(p.id, pic);
       save(); closeSheet(); if (after) after(p); else render(); toast(`اتحفظ ${name} ✅ سيريال ${code}`); if (again) productSheet();
     };
     q('#pSave').onclick = () => keep(false); if (q('#pMore')) q('#pMore').onclick = () => keep(true);
-    if (!isNew) { q('#pDel').onclick = () => ask('حذف الصنف؟', p.name, 'حذف', () => { db.products = db.products.filter(x => x !== p); save(); render(); });
+    if (!isNew) { q('#pDel').onclick = () => ask('حذف الصنف؟', p.name, 'حذف', () => { db.products = db.products.filter(x => x !== p); setPhoto(p.id, ''); save(); render(); });
       q('#pLabel').onclick = () => labelSheet(p); }
   });
 }
@@ -1024,13 +1172,19 @@ function restockSheet(pid, done = []) {
     <div class="grid2"><label class="f">وصل كام قطعة؟<input class="in" id="rQ" inputmode="decimal"></label>
     <label class="f">سعر شراء القطعة<input class="in" id="rC" inputmode="decimal"></label></div>
     <div class="grid2"><label class="f">سعر البيع<input class="in" id="rS" inputmode="decimal"></label>
-    <label class="f">المورد (اختياري)<input class="in" id="rW" value="${esc(restockSheet.supplier || '')}"></label></div>
+    <label class="f">المورد (اختياري)<select class="in" id="rW"><option value="">من غير مورد</option>${[...db.suppliers].sort((a, b) => a.name.localeCompare(b.name, 'ar')).map(x => `<option value="${x.id}" ${x.id === restockSheet.sup ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="+">+ مورد جديد</option></select></label></div>
+    <div id="rPay"><div class="seg"><button data-pay="cash" type="button">💵 دفعت كاش</button><button data-pay="account" type="button">📒 على الحساب</button></div><div id="rDr">${drawerBox('rD', restockSheet.drawer !== false)}</div></div>
     <button class="btn good" id="rSave">ضيف للمخزون</button><button class="linkish" id="rNew">+ صنف جديد مش موجود</button>
     ${done.length ? `<div class="muted">اتضاف: ${done.map(esc).join('، ')}</div>` : ''}<button class="btn ghost" data-close>${done.length ? 'خلصت' : 'إلغاء'}</button></div>`, s => {
     const q = x => s.querySelector(x), again = (id, list = done) => restockSheet(id, list);
     const fill = () => { q('#rC').value = p ? p.cost || '' : ''; q('#rS').value = p ? p.price || '' : ''; if (p) setTimeout(() => q('#rQ').focus(), 80); };
+    const payDraw = () => { const a = restockSheet.pay === 'account' && restockSheet.sup; s.querySelectorAll('[data-pay]').forEach(b => { b.classList.toggle('on', (b.dataset.pay === 'account') === !!a); }); q('#rDr').hidden = !!a; };
+    s.querySelectorAll('[data-pay]').forEach(b => { b.onclick = () => { if (b.dataset.pay === 'account' && !restockSheet.sup) return toast('اختار المورد الأول'); restockSheet.pay = b.dataset.pay; payDraw(); }; });
+    const typed = () => ({ n: q('#rQ').value, c: q('#rC').value, v: q('#rS').value });
+    q('#rW').onchange = e => { if (e.target.value === '+') { const k = typed(); return supplierSheet(null, x => { restockSheet.sup = x.id; restockSheet(p ? p.id : '', done); const g = t => $('.sheet ' + t); g('#rQ').value = k.n; g('#rC').value = k.c; g('#rS').value = k.v; }); } restockSheet.sup = e.target.value; payDraw(); };
+    q('#rD').onchange = e => { restockSheet.drawer = e.target.checked; }; payDraw();
     setTimeout(() => { if (!p) document.activeElement && document.activeElement.blur(); }, 80);
-    const add = code => productSheet(null, code, x => { if (x.qty > 0) db.purchases.push({ id: uid(), date: new Date().toISOString(), pid: x.id, name: x.name, qty: x.qty, cost: x.cost, supplier: '' }); save(); render(); again('', [...done, `${x.name} (${fmt(x.qty)})`]); });
+    const add = code => productSheet(null, code, x => { if (x.qty > 0) db.purchases.push({ id: uid(), date: new Date().toISOString(), pid: x.id, name: x.name, qty: x.qty, cost: x.cost, supplierId: supplier(restockSheet.sup) ? restockSheet.sup : '', supplier: supplier(restockSheet.sup)?.name || '', paid: supplier(restockSheet.sup) && restockSheet.pay === 'account' ? 0 : r2(x.qty * x.cost), drawer: restockSheet.drawer !== false, ...by() }); save(); render(); again('', [...done, `${x.name} (${fmt(x.qty)})`]); });
     q('#rP').onchange = e => { p = product(e.target.value); fill(); }; fill();
     q('#rNew').onclick = () => add('');
     q('#rScan').onclick = () => openScanner(code => { const x = byCode(code); if (x) return again(x.id); toast('الصنف ده جديد، كمّل بياناته'); add(latin(code)); }, { title: 'سكان البضاعة اللي وصلت' });
@@ -1039,8 +1193,8 @@ function restockSheet(pid, done = []) {
       if (!p) return toast('اختار الصنف أو اعمله سكان'); if (n <= 0) return toast('اكتب الكمية');
       // The cost becomes the average of what was in the shop and what arrived.
       const old = Math.max(0, p.qty); p.cost = p.cost > 0 && c > 0 ? r2((old * p.cost + n * c) / (old + n)) : c || p.cost; p.qty = r2(p.qty + n); if (sell > 0) p.price = sell;
-      restockSheet.supplier = q('#rW').value.trim();
-      db.purchases.push({ id: uid(), date: new Date().toISOString(), pid: p.id, name: p.name, qty: n, cost: c, supplier: restockSheet.supplier });
+      const sup = supplier(restockSheet.sup), owe = sup && restockSheet.pay === 'account';
+      db.purchases.push({ id: uid(), date: new Date().toISOString(), pid: p.id, name: p.name, qty: n, cost: c, supplierId: sup ? sup.id : '', supplier: sup ? sup.name : '', paid: owe ? 0 : r2(n * c), drawer: restockSheet.drawer !== false, ...by() });
       save(); render(); toast(`اتضاف ${fmt(n)} ${p.name} ✅`); again('', [...done, `${p.name} (${fmt(n)})`]);
     };
   });
@@ -1100,6 +1254,7 @@ function expenseSheet(e, cat = '') {
     <label class="f">المبلغ<input class="in" id="eAmt" inputmode="decimal" value="${e.amount || ''}"></label>
     <label class="f">ملاحظة (اختياري)<input class="in" id="eNote" value="${esc(e.note)}"></label>
     <label class="f">التاريخ<input class="in" id="eDate" type="date" value="${dayKey(e.date)}"></label>
+    ${drawerBox('eDr', e.drawer !== false)}
     <button class="btn red" id="eSave">حفظ</button>${isNew ? '' : '<button class="btn danger" id="eDel">حذف</button>'}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
     if (cat) setTimeout(() => s.querySelector('#eAmt').focus(), 90);
     s.querySelector('#cats').onclick = ev => { const b = ev.target.closest('[data-cat]'); if (!b) return;
@@ -1108,8 +1263,8 @@ function expenseSheet(e, cat = '') {
       const amt = num(s.querySelector('#eAmt').value), cat = s.querySelector('#eCat').value.trim() || 'أخرى';
       if (amt <= 0) return toast('اكتب المبلغ');
       const dv = s.querySelector('#eDate').value; const d = dv ? new Date(dv + 'T' + new Date().toTimeString().slice(0, 8)) : new Date();
-      Object.assign(e, { cat, amount: r2(amt), note: s.querySelector('#eNote').value.trim(), date: d.toISOString() });
-      if (isNew) { e.id = uid(); db.expenses.push(e); }
+      Object.assign(e, { cat, amount: r2(amt), note: s.querySelector('#eNote').value.trim(), date: isNew || dayKey(d) !== dayKey(e.date) ? d.toISOString() : e.date, drawer: s.querySelector('#eDr').checked });
+      if (isNew) { e.id = uid(); Object.assign(e, by()); db.expenses.push(e); }
       save(); closeSheet(); render(); toast('اتسجل ✅');
     };
     const del = s.querySelector('#eDel'); if (del) del.onclick = () => ask('حذف المصروف؟', `${e.cat} ${moneyTxt(e.amount)}`, 'حذف', () => { db.expenses = db.expenses.filter(x => x !== e); save(); render(); });
@@ -1126,12 +1281,62 @@ function saleSheet(id) {
     ${isOwner() ? `<div class="sumrow muted"><span>الربح</span><span>${money(saleProfit(s))}</span></div>` : ''}
     ${s.type === 'credit' ? `<div class="sumrow"><span>دفع وقتها</span><span>${money(s.paid || 0)}</span></div>` : ''}
     <div class="stack" style="margin-top:12px"><div class="grid2"><button class="btn soft" id="sPrint">🖨️ اطبع</button><button class="btn soft" id="sShare">📤 ابعت</button></div>
+    ${returnsOf(s.id).length ? `<div class="sumrow"><span>رجع منها</span><b style="color:var(--bad)">− ${money(returnsOf(s.id).reduce((a, r) => a + r.amount, 0))}</b></div>` : ''}${canReturn() ? '<button class="btn soft" id="sRet">↩️ مرتجع</button>' : ''}
     ${isOwner() ? '<button class="btn danger" id="sDel">إلغاء الفاتورة (البضاعة ترجع المخزون)</button>' : ''}<button class="btn ghost" data-close>قفل</button></div>`, sh => {
     sh.querySelector('#sPrint').onclick = () => printInvoice(s); sh.querySelector('#sShare').onclick = () => shareInvoice(s);
+    if (sh.querySelector('#sRet')) sh.querySelector('#sRet').onclick = () => returnSheet(s);
     if (sh.querySelector('#sDel')) sh.querySelector('#sDel').onclick = () => ask('إلغاء الفاتورة؟', 'هتتشال من الحسابات والبضاعة ترجع المخزون', 'إلغاء الفاتورة', () => {
-      s.items.forEach(i => { const p = product(i.pid); if (p) p.qty = r2(p.qty + i.qty); });
-      db.sales = db.sales.filter(x => x !== s); save(); render(); toast('اتلغت');
+      s.items.forEach((i, n) => { const p = product(i.pid); if (p) p.qty = r2(p.qty + i.qty - returnsOf(s.id).filter(r => r.restock).reduce((a, r) => a + r.items.filter(x => x.i === n).reduce((b, x) => b + x.qty, 0), 0)); });
+      db.returns = db.returns.filter(r => r.saleId !== s.id); db.sales = db.sales.filter(x => x !== s); save(); render(); toast('اتلغت');
     });
+  });
+}
+const canReturn = () => isOwner() || (me && me.ret);
+/** Takes back some or all pieces of an invoice. */
+function returnSheet(s) {
+  const left = s.items.map((i, n) => r2(i.qty - cameBack(s.id, n))), take = left.map(() => 0), c = customer(s.customerId);
+  if (!left.some(x => x > 0)) return toast('الفاتورة دي رجعت كلها قبل كده');
+  if (left.filter(x => x > 0).length === 1 && Math.max(...left) === 1) take[left.indexOf(1)] = 1;
+  const ratio = subtotal(s) > 0 ? saleTotal(s) / subtotal(s) : 0, before = returnsOf(s.id);
+  // Worked out on everything returned so far, so returning all of it gives back exactly what was paid.
+  const value = () => r2(r2(s.items.reduce((a, i, n) => a + (cameBack(s.id, n) + take[n]) * i.price, 0) * ratio) - before.reduce((a, r) => a + r.amount, 0));
+  let mode = s.type === 'credit' && c ? 'account' : 'cash';
+  sheet(`<h3>↩️ مرتجع من فاتورة #${s.no}</h3><div id="rtL"></div><button class="linkish" id="rtAll">رجّع الفاتورة كلها</button>
+    ${s.type === 'credit' && c ? `<div class="seg" id="rtM"><button data-m="account">نزّلها من حسابه</button><button data-m="cash">رجّعتله كاش</button></div>` : ''}
+    <label class="row" style="min-height:48px"><input type="checkbox" id="rtS" checked style="width:22px;height:22px"> البضاعة سليمة وترجع المخزون</label>
+    <div class="sumrow total"><span>قيمة المرتجع</span><span id="rtV" style="color:var(--bad)"></span></div>
+    <div class="stack" style="margin-top:12px"><button class="btn red" id="rtOk">سجّل المرتجع</button><button class="btn ghost" data-close>رجوع</button></div>`, sh => {
+    const q = x => sh.querySelector(x);
+    const draw = () => {
+      q('#rtL').innerHTML = s.items.map((i, n) => left[n] > 0 ? `<div class="cart-line"><div><b>${esc(i.name)}</b><div class="muted">باعتله ${fmt(left[n])}</div></div><div class="qty"><button data-rm="${n}" aria-label="أقل">−</button><input class="qn num" data-rq="${n}" inputmode="decimal" aria-label="كام راجع" value="${take[n]}"><button data-rp="${n}" aria-label="أكتر">+</button></div><span></span></div>` : '').join('');
+      total();
+    };
+    const total = () => { q('#rtV').innerHTML = money(value()); sh.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mode)); };
+    sh.addEventListener('click', e => { const b = e.target.closest('[data-rm],[data-rp],[data-m]'); if (!b) return; const d = b.dataset;
+      if (d.m) mode = d.m; else if (d.rp) take[+d.rp] = Math.min(left[+d.rp], r2(take[+d.rp] + 1)); else take[+d.rm] = Math.max(0, r2(take[+d.rm] - 1)); draw(); });
+    sh.addEventListener('input', e => { const n = e.target.dataset.rq; if (n !== undefined) { take[+n] = Math.min(left[+n], num(e.target.value)); total(); } });
+    sh.addEventListener('change', e => { if (e.target.dataset.rq !== undefined) draw(); });
+    q('#rtAll').onclick = () => { left.forEach((x, n) => { take[n] = x; }); draw(); };
+    draw();
+    q('#rtOk').onclick = () => {
+      if (!take.some(x => x > 0)) return toast('حدد كام قطعة راجعة');
+      const r = { id: uid(), saleId: s.id, no: s.no, date: new Date().toISOString(), type: s.type, mode, customerId: mode === 'account' ? c.id : '', amount: value(), restock: q('#rtS').checked,
+        items: s.items.map((i, n) => ({ i: n, pid: i.pid, name: i.name, qty: take[n], price: i.price, cost: i.cost })).filter(x => x.qty > 0), ...by() };
+      if (r.restock) r.items.forEach(i => { const p = product(i.pid); if (p) p.qty = r2(p.qty + i.qty); });
+      db.returns.push(r); save(); closeSheet(); render();
+      toast(mode === 'cash' ? `اتسجل ✅ رجّع للزبون ${moneyTxt(r.amount)}` : `اتسجل ✅ اتنزّل ${moneyTxt(r.amount)} من حساب ${c.name}`);
+    };
+  });
+}
+/** Finds the invoice to take goods back from: scan its QR, type its number, or pick a recent one. */
+function findReturnSheet() {
+  const list = q => [...db.sales].sort((a, b) => b.date.localeCompare(a.date)).filter(s => !q || String(s.no) === digits(q).replace('#', '').trim() || finds(q, customer(s.customerId)?.name || '', ...s.items.map(i => i.name))).slice(0, 25);
+  if (!db.sales.length) return toast('لسه مفيش فواتير');
+  sheet(`<h3>↩️ مرتجع من أنهي فاتورة؟</h3><div class="stack"><div class="find"><input class="in" id="fr" placeholder="رقم الفاتورة أو العميل أو الصنف"><button class="btn scan-btn" id="frS" aria-label="سكان الفاتورة">📷</button></div><div class="list" id="frL"></div><button class="btn ghost" data-close>إلغاء</button></div>`, sh => {
+    const draw = q => { sh.querySelector('#frL').innerHTML = list(q).map(saleItem).join('') || '<p class="muted">مفيش فاتورة كده</p>'; };
+    draw(''); sh.querySelector('#fr').oninput = e => draw(e.target.value.trim());
+    sh.querySelector('#frL').onclick = e => { const x = e.target.closest('[data-sale]'); if (x) returnSheet(db.sales.find(s => s.id === x.dataset.sale)); };
+    sh.querySelector('#frS').onclick = () => openScanner(code => { const s = code.startsWith('CPI:') && db.sales.find(x => x.id === code.slice(4)); s ? returnSheet(s) : toast('ده مش كود فاتورة من المحل'); }, { title: 'سكان كود الفاتورة' });
   });
 }
 function freeItemSheet() {
@@ -1162,11 +1367,11 @@ function beep(ok = true) {
 let closeScanner = null;
 document.addEventListener('visibilitychange', () => { if (document.hidden && closeScanner) closeScanner(); });
 /** Camera reader. onCode gets the text; with keep it stays open and shows the message onCode returns. */
-async function openScanner(onCode, { keep = false, title = 'سكان' } = {}) {
+async function openScanner(onCode, { keep = false, title = 'سكان', photo = false } = {}) {
   if (closeScanner) return;
   const el = document.createElement('div'); el.className = 'scanner'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', title);
   el.innerHTML = `<video playsinline muted autoplay></video><div class="frame"></div><div class="top"><b>${esc(title)}</b><button class="btn soft" id="scTorch" hidden>🔦</button></div>
-    <div class="bot"><div class="msg" role="status">بيفتح الكاميرا...</div><button class="btn ${keep ? 'good' : 'soft'} block" id="scClose">${keep ? 'خلصت' : 'إلغاء'}</button></div>`;
+    <div class="bot"><div class="msg" role="status">بيفتح الكاميرا...</div>${photo ? '<button class="btn good block" id="scShot" disabled>📸 صوّر</button>' : ''}<button class="btn ${keep ? 'good' : 'soft'} block" id="scClose">${keep ? 'خلصت' : 'إلغاء'}</button></div>`;
   document.body.appendChild(el);
   const msg = t => { el.querySelector('.msg').textContent = t; };
   let stream, on = true;
@@ -1176,12 +1381,18 @@ async function openScanner(onCode, { keep = false, title = 'سكان' } = {}) {
     if (!navigator.mediaDevices) throw Object.assign(new Error(), { name: 'NotFoundError' });
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     if (!on) return stream.getTracks().forEach(t => t.stop());
-    await scanLib();
+    if (!photo) await scanLib();
   } catch (e) {
     return msg(e.name === 'NotAllowedError' ? 'اسمح للتطبيق يستخدم الكاميرا من إعدادات الجهاز وجرّب تاني' : e.name === 'NotFoundError' ? 'مفيش كاميرا على الجهاز ده. اكتب السيريال أو استخدم قارئ باركود.' : 'الكاميرا ما فتحتش. اقفل أي تطبيق بيستخدمها وجرّب تاني');
   }
   if (!on) return;
   const video = el.querySelector('video'); video.srcObject = stream; video.play().catch(() => {});
+  if (photo) {
+    el.querySelector('.frame').style.cssText = 'width:min(78vw,420px);height:min(78vw,420px)'; msg('خلي الصنف جوه المربع');
+    const b = el.querySelector('#scShot'); b.disabled = false;
+    b.onclick = () => { if (!video.videoWidth) return; const url = shrink(video, video.videoWidth, video.videoHeight); closeScanner(); onCode(url); };
+    return;
+  }
   msg('وجّه الكاميرا على الباركود أو الـ QR');
   const track = stream.getVideoTracks()[0], caps = track.getCapabilities ? track.getCapabilities() : {};
   if (caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
@@ -1260,6 +1471,7 @@ async function invoiceCard(s) {
   const disc = discountRows(s);
   if (disc.length) { y = p.row('الإجمالي', fmt(subtotal(s)), y, 24); for (const [n, v] of disc) y = p.row(n, '- ' + fmt(v), y, 24); }
   y = p.row('المطلوب', moneyTxt(saleTotal(s)), y + 8, 34, true);
+  const back = returnsOf(s.id).reduce((a, r) => a + r.amount, 0); if (back) y = p.row('مرتجع', '- ' + moneyTxt(back), y, 24, true);
   if (s.type === 'credit') { y = p.row('المدفوع', moneyTxt(s.paid || 0), y, 24); y = p.row('الباقي من الفاتورة', moneyTxt(saleTotal(s) - (s.paid || 0)), y, 26, true); if (c) y = p.row('إجمالي الحساب', moneyTxt(Math.max(0, balanceOf(c.id))), y, 24); }
   y = p.qr('CPI:' + s.id, 288, y, 150) + 38;
   y = p.center('شكراً لزيارتكم', y, 24);
@@ -1275,6 +1487,20 @@ async function statementCard(c) {
   y = p.line(y - 12); y = p.row('سحب', moneyTxt(all.reduce((a, r) => a + r.debit, 0)), y, 24); y = p.row('دفع', moneyTxt(all.reduce((a, r) => a + r.credit, 0)), y, 24);
   const b = balanceOf(c.id); y = p.row(b < 0 ? 'ليه عندنا' : 'الباقي عليه', moneyTxt(Math.abs(b)), y + 10, 34, true);
   return p.crop(y);
+}
+async function accountCard(title, name, all, leftLabel, b) {
+  const rows = all.slice(-40), p = await pen(640, 760 + rows.length * 120); let y = p.center(db.settings.name || 'ClientPro', 54, 36, true);
+  y = p.center(`${title}: ${name}`, y + 4, 28, true); y = p.center(fdate(new Date()), y, 22); y = p.line(y - 8);
+  if (all.length > rows.length) y = p.row('رصيد سابق', moneyTxt(all[all.length - rows.length - 1].bal), y, 24);
+  for (const r of rows) { y = p.row(r.t, `${r.credit ? '-' : '+'} ${fmt(r.credit || r.debit)}`, y, 25, true); y = p.row(fdate(r.date), `الرصيد ${fmt(r.bal)}`, y - 2, 20) + 6; }
+  y = p.line(y - 12); y = p.row(leftLabel, moneyTxt(b), y + 10, 34, true); return p.crop(y);
+}
+const supplierCard = x => { const b = owedTo(x.id); return accountCard('حساب المورد', x.name, supplierRows(x.id), b < 0 ? 'لينا عنده' : 'الباقي له', Math.abs(b)); };
+async function drawerCard(d) {
+  const p = await pen(576, 1100); let y = p.center(db.settings.name || 'ClientPro', 50, 36, true); y = p.center('تقفيل الدرج', y, 28, true); y = p.center(`${fdate(d.closed)} ${ftime(d.closed)}`, y, 22); y = p.line(y - 8);
+  y = p.row('فكة أول اليوم', fmt(d.start), y, 25); for (const [n, v] of d.lines) y = p.row(n, `${v > 0 ? '+' : '-'} ${fmt(Math.abs(v))}`, y, 25);
+  y = p.line(y - 12); y = p.row('المفروض', moneyTxt(d.expected), y, 27, true); y = p.row('العدّ الفعلي', moneyTxt(d.counted), y, 27, true); y = p.center(diffText(d.diff), y + 22, 36, true);
+  if (d.left) y = p.row('اتساب فكة', moneyTxt(d.left), y, 23); if (d.user) y = p.row('قفّله', d.user, y, 23); if (d.note) y = p.row('ملاحظة: ' + d.note, '', y, 22); return p.crop(y);
 }
 async function offerCard(o) {
   const p = await pen(900, 1300); let y = 90;
@@ -1343,13 +1569,13 @@ function userSheet(u) {
   sheet(`<h3>${first ? '👑 حساب صاحب المحل' : isNew ? 'بائع جديد' : esc(u.name)}</h3><div class="stack">${first ? '<p class="muted">الأول اعمل حسابك انت. الحساب ده بس اللي يشوف الأرباح والمصاريف والإعدادات.</p>' : ''}
     <label class="f">الاسم<input class="in" id="uName" value="${esc(u.name)}"></label>
     <label class="f">${isNew ? 'رقم سري (4 أرقام)' : 'رقم سري جديد (سيبه فاضي لو مش هتغيره)'}<input class="in num" id="uPin" inputmode="numeric" maxlength="4" autocomplete="off"></label>
-    ${u.role === 'seller' ? `<label class="row" style="min-height:44px"><input type="checkbox" id="uDisc" style="width:22px;height:22px" ${u.disc ? 'checked' : ''}> يقدر يعمل خصم</label>` : ''}
+    ${u.role === 'seller' ? `<label class="row" style="min-height:44px"><input type="checkbox" id="uDisc" style="width:22px;height:22px" ${u.disc ? 'checked' : ''}> يقدر يعمل خصم</label><label class="row" style="min-height:44px"><input type="checkbox" id="uRet" style="width:22px;height:22px" ${u.ret ? 'checked' : ''}> يقدر يعمل مرتجع</label>` : ''}
     <button class="btn" id="uSave">حفظ</button>${!isNew && u.role === 'seller' ? '<button class="btn danger" id="uDel">حذف البائع</button>' : ''}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
     s.querySelector('#uSave').onclick = () => {
       const name = s.querySelector('#uName').value.trim(), pin = latin(s.querySelector('#uPin').value); if (!name) return toast('اكتب الاسم');
       if ((isNew || pin) && !/^\d{4}$/.test(pin)) return toast('الرقم السري 4 أرقام');
       if (isNew) { u.id = uid(); db.users.push(u); }
-      u.name = name; if (pin) u.pin = pinHash(u.id, pin); if (u.role === 'seller') u.disc = s.querySelector('#uDisc').checked;
+      u.name = name; if (pin) u.pin = pinHash(u.id, pin); if (u.role === 'seller') { u.disc = s.querySelector('#uDisc').checked; u.ret = s.querySelector('#uRet').checked; }
       if (!first) { save(); closeSheet(); render(); return toast('اتحفظ ✅'); }
       const rec = String(crypto.getRandomValues(new Uint32Array(1))[0] % 90000000 + 10000000); u.rec = pinHash(u.id, rec); setMe(u); save(); render();
       sheet(`<h3>اكتب الكود ده عندك</h3><p class="muted">لو نسيت الرقم السري، ده الحاجة الوحيدة اللي تدخّلك. مش هيظهر تاني.</p><div class="big num" style="text-align:center;font-size:34px">${rec}</div>
@@ -1361,7 +1587,7 @@ function userSheet(u) {
 
 // ---------- Backup ----------
 async function backup() {
-  const data = JSON.stringify({ app: 'clientpro-shop', exported: new Date().toISOString(), db }, null, 1);
+  const data = JSON.stringify({ app: 'clientpro-shop', exported: new Date().toISOString(), db, photos });
   const name = `ClientPro-نسخة-${dayKey(new Date())}.json`;
   const file = new File([data], name, { type: 'application/json' });
   try {
@@ -1375,8 +1601,10 @@ async function backup() {
 function restore(file) {
   const rd = new FileReader();
   rd.onload = () => {
-    try { const d = JSON.parse(rd.result); const nd = d.db || d; if (nd.v !== 1 || !Array.isArray(nd.products)) throw 0;
-      ask('ترجيع النسخة؟', 'البيانات الحالية على الجهاز ده هتتبدل بالنسخة دي', 'رجّع', () => { db = Object.assign(blank(), nd); cart = null; keepCart(); setMe(null); save(); go('home'); render(); toast('رجعت البيانات ✅'); }, false);
+    try { const d = JSON.parse(rd.result);
+      if (d.app === 'clientpro-photos' && d.photos) return void setAllPhotos(d.photos).then(() => { render(); toast('رجعت صور الأصناف ✅'); });
+      const nd = d.db || d; if (nd.v !== 1 || !Array.isArray(nd.products)) throw 0;
+      ask('ترجيع النسخة؟', 'البيانات الحالية على الجهاز ده هتتبدل بالنسخة دي', 'رجّع', () => { if (d.photos) setAllPhotos(d.photos); db = Object.assign(blank(), nd); cart = null; keepCart(); setMe(null); save(); go('home'); render(); toast('رجعت البيانات ✅'); }, false);
     } catch (e) { toast('الملف ده مش نسخة من ClientPro'); }
   };
   rd.readAsText(file);
@@ -1402,12 +1630,13 @@ function demo() {
   db.purchases = [{ id: uid(), date: at(4, 9), pid: oil.id, name: oil.name, qty: 24, cost: 62, supplier: 'شركة النيل' }];
   db.offers = [{ id: uid(), code: 'RICE10', name: 'خصم 10٪ على الأرز', kind: 'item', mode: 'pct', value: 10, pid: rice.id, items: [], until: '' },
     { id: uid(), code: 'BOX100', name: 'شنطة الشهر', kind: 'bundle', mode: 'amount', value: 135, pid: '', items: [{ pid: oil.id, qty: 1 }, { pid: sugar.id, qty: 2 }], until: '' }];
+  const sup = { id: uid(), name: 'شركة النيل', phone: '01234567890' }; db.suppliers = [sup]; Object.assign(db.purchases[0], { supplierId: sup.id, paid: 500 });
   db.settings.name = db.settings.name || 'سوبر ماركت تجريبي'; save(); render(); toast('اتضافت بيانات تجريبية. امسحها من الإعدادات وقت ما تحب');
 }
 
 // ---------- Router & events ----------
-const OWNER_ROUTES = ['expenses', 'more', 'reports', 'settings'];
-const TITLES = { home: () => db.settings.name || 'ClientPro', sell: () => 'بيع', expenses: () => 'المصاريف', customers: () => 'الآجل', products: () => 'البضاعة',
+const OWNER_ROUTES = ['supplier', 'expenses', 'more', 'reports', 'settings'];
+const TITLES = { home: () => db.settings.name || 'ClientPro', sell: () => 'بيع', expenses: () => 'المصاريف', drawer: () => 'الدرج', supplier: id => supplier(id)?.name || 'المورد', customers: () => 'الآجل', products: () => 'البضاعة',
   more: () => 'الأرباح', reports: () => 'التقارير', settings: () => 'الإعدادات', customer: id => customer(id)?.name || 'العميل' };
 function render() {
   document.body.classList.toggle('locked', locked());
@@ -1418,7 +1647,7 @@ function render() {
   $('#whoBtn').hidden = !me; if (me) $('#whoBtn').textContent = `👤 ${me.name}`;
   view.innerHTML = `<div class="stack">${screens[route](arg)}</div>`;
   $('#title').textContent = TITLES[route](arg);
-  const tab = route === 'customer' ? 'customers' : ['reports', 'more'].includes(route) ? 'home' : route;
+  const tab = route === 'customer' ? 'customers' : ['reports', 'more', 'drawer'].includes(route) ? 'home' : route === 'supplier' ? 'products' : route;
   document.body.classList.toggle('selling', route === 'sell' && cart.lines.length > 0);
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.go === tab));
   if (route === 'sell') { drawSums(); keepCart(); }
@@ -1426,12 +1655,15 @@ function render() {
 window.addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); });
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-act],[data-add],[data-plus],[data-minus],[data-type],[data-disc],[data-pct],[data-cust],[data-prod],[data-exp],[data-sale],[data-delpay],[data-rk],[data-rp],[data-login],[data-stock],[data-offer],[data-dropoffer],[data-user],[data-expcat],[data-exprange]');
+  const t = e.target.closest('[data-go],[data-act],[data-add],[data-plus],[data-minus],[data-type],[data-disc],[data-pct],[data-cust],[data-prod],[data-exp],[data-sale],[data-delpay],[data-rk],[data-rp],[data-login],[data-stock],[data-offer],[data-dropoffer],[data-user],[data-expcat],[data-exprange],[data-supplier],[data-drawer],[data-delspay]');
   if (!t || t.closest('.sheet')) return;
   const d = t.dataset;
   if (d.login) return loginSheet(db.users.find(u => u.id === d.login));
   if (locked()) return;
   if (d.expcat && isOwner()) return expenseSheet(null, d.expcat);
+  if (d.supplier) return go('supplier-' + d.supplier);
+  if (d.drawer && isOwner()) return drawerView(db.drawers.find(x => x.id === d.drawer));
+  if (d.delspay && isOwner()) { const x = db.supPays.find(y => y.id === d.delspay); return ask('حذف الحركة دي؟', `${moneyTxt(Math.abs(x.amount))} — ${fdate(x.date)}`, 'حذف', () => { db.supPays = db.supPays.filter(y => y !== x); save(); render(); }); }
   if (d.exprange) { expShow = d.exprange; return render(); }
   if (d.stock) { stockTab = d.stock; return render(); }
   if (d.offer) return offerView(offer(d.offer));
@@ -1449,15 +1681,20 @@ document.addEventListener('click', e => {
   if (d.exp) return expenseSheet(db.expenses.find(x => x.id === d.exp));
   if (d.sale) return saleSheet(d.sale);
   if (d.delpay) { if (!isOwner()) return; const p = db.payments.find(x => x.id === d.delpay);
-    return ask('حذف الدفعة دي؟', `${moneyTxt(p.amount)} — ${fdate(p.date)}`, 'حذف', () => { db.payments = db.payments.filter(x => x !== p); save(); render(); }); }
+    return ask('حذف الدفعة دي؟', `${moneyTxt(Math.abs(p.amount))} — ${fdate(p.date)}`, 'حذف', () => { db.payments = db.payments.filter(x => x !== p); save(); render(); }); }
   if (d.rk) { rep.kind = d.rk; return render(); }
   if (d.rp) { rep.period = d.rp; return render(); }
   const acts = {
     saveName: () => { const n = $('#shopName').value.trim(); if (!n) return toast('اكتب اسم المحل'); db.settings.name = n; save(); render(); },
-    demo, backup, payment: () => paymentSheet(), expense: () => expenseSheet(), restock: () => restockSheet(), newProduct: () => productSheet(),
+    demo, backup, payment: () => paymentSheet(), expense: () => expenseSheet(), restock: () => { restockSheet.sup = ''; restockSheet.pay = 'cash'; restockSheet(); }, newProduct: () => productSheet(),
     newCustomer: () => customerSheet(), freeItem: freeItemSheet, finish: () => { cart.type = 'cash'; finishSale(); }, finishCredit: creditSheet, homeScan: () => { jump('sell'); scanToSell(); }, print: printReport,
     scan: scanToSell, pickOffer: pickOfferSheet, openDisc: () => { cart.discOpen = true; render(); $('#disc').focus(); }, clearCart: () => { cart = newCart(cart.type); render(); },
     dropCustomer: () => { cart.customerId = ''; cart.type = 'cash'; render(); }, sellCredit: () => pickCustomerSheet(c => { if (!cart || !cart.lines.length) cart = newCart(); cart.type = 'credit'; cart.customerId = c.id; jump('sell'); }, 'البيع الآجل لمين؟'),
+    findReturn: findReturnSheet, openDrawer: openDrawerSheet, closeDrawer: closeDrawerSheet, goSuppliers: () => { stockTab = 'suppliers'; go('products'); }, newSupplier: () => supplierSheet(), editSupplier: () => supplierSheet(supplier(d.id)),
+    paySupplier: () => paySupplierSheet(supplier(d.id)), restockFrom: () => { restockSheet.sup = d.id; restockSheet.pay = 'account'; restockSheet(); },
+    oldOwed: () => oldDebtSheet('دين قديم ليه عليك', x => db.supPays.push({ ...x, supplierId: d.id })), oldDebt: () => oldDebtSheet('دين قديم عليه', x => db.payments.push({ ...x, customerId: d.id, note: '' })),
+    shareSupplier: async () => shareImage((await supplierCard(supplier(d.id))).toDataURL('image/png'), 'حساب-مورد.png'), printSupplier: async () => printImages([(await supplierCard(supplier(d.id))).toDataURL('image/png')], '80mm'),
+    delSupplier: () => { const x = supplier(d.id), b = owedTo(x.id); ask('حذف المورد؟', b > 0 ? `لسه عليك له ${moneyTxt(b)}! الحساب ده هيتمسح` : x.name, 'حذف', () => { db.suppliers = db.suppliers.filter(y => y !== x); db.supPays = db.supPays.filter(y => y.supplierId !== x.id); db.purchases.forEach(y => { if (y.supplierId === x.id) y.supplierId = ''; }); save(); stockTab = 'suppliers'; go('products'); }); },
     newOffer: () => offerSheet(), newUser: () => userSheet(),
     usersOff: () => ask('إلغاء نظام البائعين؟', 'التطبيق هيفتح من غير رقم سري، وأي حد معاه الجهاز يشوف الأرباح. المبيعات القديمة بتفضل بأسماء البائعين.', 'إلغاء النظام', () => { db.users = []; setMe(null); save(); render(); }),
     pdf: async () => { if (await desktop.savePdf(`${repTitle()}-${dayKey(new Date())}.pdf`)) toast('اتحفظ الـ PDF ✅'); },
@@ -1469,15 +1706,15 @@ document.addEventListener('click', e => {
     editCustomer: () => customerSheet(customer(d.id)),
     delCustomer: () => { const c = customer(d.id); const b = balanceOf(c.id);
       ask('حذف العميل؟', b > 0 ? `عليه ${moneyTxt(b)}! هيتمسح هو وكل حساباته` : 'هيتمسح العميل وحساباته', 'حذف', () => {
-        db.customers = db.customers.filter(x => x !== c); db.payments = db.payments.filter(p => p.customerId !== c.id);
+        db.customers = db.customers.filter(x => x !== c); db.payments = db.payments.filter(p => p.customerId !== c.id); db.returns.forEach(r => { if (r.customerId === c.id) r.customerId = ''; });
         db.sales.forEach(s => { if (s.customerId === c.id) s.customerId = ''; }); save(); go('customers'); }); },
     saveSettings: () => { db.settings.name = $('#setName').value.trim(); db.settings.phone = $('#setPhone').value.trim(); db.settings.currency = $('#setCur').value.trim() || 'ج.م'; save(); toast('اتحفظ ✅'); render(); },
     openBackups: () => desktop.openBackups(),
     restore: () => $('#restoreFile').click(),
-    wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { db = blank(); cart = null; keepCart(); setMe(null); save(); go('home'); render(); }),
+    wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { setAllPhotos({}); db = blank(); cart = null; keepCart(); setMe(null); save(); go('home'); render(); }),
   };
-  const ownerOnly = ['newProduct', 'restock', 'expense', 'backup', 'restore', 'wipe', 'demo', 'saveName', 'saveSettings', 'delCustomer', 'newOffer', 'newUser', 'usersOff', 'pdf', 'print', 'openBackups'];
-  if (d.act && acts[d.act] && (isOwner() || !ownerOnly.includes(d.act))) acts[d.act]();
+  const ownerOnly = ['goSuppliers', 'newSupplier', 'editSupplier', 'paySupplier', 'restockFrom', 'oldOwed', 'oldDebt', 'delSupplier', 'shareSupplier', 'printSupplier', 'newProduct', 'restock', 'expense', 'backup', 'restore', 'wipe', 'demo', 'saveName', 'saveSettings', 'delCustomer', 'newOffer', 'newUser', 'usersOff', 'pdf', 'print', 'openBackups'];
+  if (d.act && acts[d.act] && (isOwner() || !ownerOnly.includes(d.act)) && (d.act !== 'findReturn' || canReturn())) acts[d.act]();
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { cart.q = e.target.value; $('#prodGrid').innerHTML = prodGrid(); }
@@ -1524,6 +1761,7 @@ try { const c = document.createElement('canvas'); c.width = c.height = 180; cons
   x.fillStyle = '#0a8f4e'; x.fillRect(0, 0, 180, 180); x.fillStyle = '#fff'; x.font = 'bold 96px Tahoma, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('₤', 90, 96);
   $('#touchIcon').href = c.toDataURL('image/png'); } catch (e) {}
 render();
+photoReady.then(() => { if (Object.keys(photos).length) render(); });
 </script>
 </body>
 </html>
