@@ -25,3 +25,10 @@ downloads/
 desktop/node_modules/
 desktop/app/
 desktop/dist/
+
+# Cashier app build output
+android-cashier/.gradle/
+android-cashier/build/
+android-cashier/app/build/
+android-cashier/app/src/main/assets/
+android-cashier/key.properties

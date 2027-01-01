@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' }
+
+// CI writes key.properties from repository secrets; without it the debug key is used.
+def keyFile = rootProject.file('key.properties')
+def key = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'com.clientpro.cashier'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.clientpro.cashier'
+        minSdk 24
+        targetSdk 34
+        versionCode((project.findProperty('buildNumber') ?: '1') as int)
+        versionName((project.findProperty('buildName') ?: '1.0') as String)
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    signingConfigs {
+        if (keyFile.exists()) release {
+            storeFile file(key.storeFile)
+            storePassword key.storePassword
+            keyAlias key.keyAlias
+            keyPassword key.keyPassword
+        }
+    }
+    buildTypes { release { signingConfig keyFile.exists() ? signingConfigs.release : signingConfigs.debug } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+// The screens are the shared web app; copy it in before every build.
+tasks.register('bundleWeb', Exec) {
+    workingDir rootProject.file('..')
+    commandLine 'node', 'tools/bundle-web.js', "${projectDir}/src/main/assets"
+}
+preBuild.dependsOn bundleWeb
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:core:1.6.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}
