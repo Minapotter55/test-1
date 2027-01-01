@@ -175,11 +175,16 @@ jobs:
     # Web version (opens in Safari / any browser): published to the gh-pages branch.
     # One-time setup: Settings → Pages → Deploy from a branch → gh-pages / (root).
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/customer-management-ios-app-5zau5e')
+    needs: [cashier] # also publishes the newest tested cashier app at download/ClientPro-Cashier.apk
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClientPro-cashier
+          path: web/download
       - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -205,7 +210,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.BUILD_NAME }}
-          target_commitish: ${{ github.sha }}
           name: ClientPro ${{ env.BUILD_NAME }}
           make_latest: 'true'
           files: |
@@ -217,6 +221,8 @@ jobs:
             ClientPro-Setup.exe
           body: |
             ## تحميل التطبيق
+
+            Commit: ${{ github.sha }}
 
             **كاشير المحل (أندرويد، الأبسط):** نزّل `ClientPro-Cashier.apk`: بيع بالسكان، آجل، عروض QR، فواتير، وكذا بائع.
 
