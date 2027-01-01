@@ -7,28 +7,29 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="ClientPro">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#ffffff">
 <link rel="apple-touch-icon" id="touchIcon" href="">
 <title>ClientPro</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap">
 <style>
-/* Layout: one column, big tap targets, bottom tab bar. Palette: shop-ledger teal + warm paper. */
+/* One colour per job, everywhere: green sells, blue is goods, orange is credit, red is money out, violet is profit. */
 :root {
-  --bg: #f5f4ef; --card: #ffffff; --fg: #1d2421; --muted: #66706b; --line: #e3e1d8;
-  --accent: #0f766e; --accent-soft: #d8eeea; --on-accent: #ffffff;
-  --good: #15803d; --good-soft: #dcf2e3; --warn: #b45309; --warn-soft: #fbecd5;
-  --bad: #b91c1c; --bad-soft: #fbe1e1;
+  --bg: #eef1f6; --card: #ffffff; --fg: #10182b; --muted: #5c677d; --line: #dfe4ed;
+  --accent: #1d4ed8; --accent-soft: #e0e9ff; --on-accent: #ffffff;
+  --sell: #0a8f4e; --goods: #1d4ed8; --credit: #d9600a; --spend: #d12d3f; --profit: #6d3bd1;
+  --good: #0a8f4e; --good-soft: #d9f5e5; --warn: #c2540a; --warn-soft: #ffe9d6;
+  --bad: #c8233a; --bad-soft: #fde2e5;
+  --shadow: 0 1px 2px rgb(16 24 43 / .06), 0 6px 18px rgb(16 24 43 / .07);
   --font: "Tajawal", "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma, sans-serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121615; --card: #1b2120; --fg: #e9eeec; --muted: #9aa5a1; --line: #2c3533;
-    --accent: #2dd4bf; --accent-soft: #163a36; --on-accent: #062b27;
-    --good: #4ade80; --good-soft: #143322; --warn: #fbbf24; --warn-soft: #3a2c10;
-    --bad: #f87171; --bad-soft: #3d1a1a;
-    color-scheme: dark;
+    --bg: #0c111d; --card: #171e2e; --fg: #eef2fa; --muted: #9aa6bd; --line: #28324a;
+    --accent: #7aa2ff; --accent-soft: #1d2b52; --on-accent: #0b1430;
+    --good: #43d98c; --good-soft: #11351f; --warn: #ffa35c; --warn-soft: #3c2410; --bad: #ff7d8c; --bad-soft: #421a20;
+    --shadow: none; color-scheme: dark;
   }
 }
 [hidden] { display: none !important; }
@@ -118,7 +119,7 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: 2px solid var(--ac
 
 .products { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .prod { border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 10px; text-align: start; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-height: 76px; }
-.prod b { font-size: 15px; overflow-wrap: anywhere; } .prod span { font-size: 13px; color: var(--muted); }
+.prod b { font-size: 15px; overflow-wrap: anywhere; } .prod > span { color: var(--muted); }
 .prod.out { opacity: .55; }
 .prod .badge { align-self: flex-start; }
 
@@ -148,17 +149,73 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tbl th { color: var(--muted); font-weight: 700; font-size: 13px; }
 .tbl tfoot td { font-weight: 800; }
 .print-only { display: none; }
+/* ---- shapes ---- */
+.card, .stat { border: 0; border-radius: 20px; box-shadow: var(--shadow); }
+.btn { border-radius: 14px; min-height: 52px; font-size: 17px; transition: transform .08s; }
+.btn:active, .big-act:active, .mini:active, .prod:active, .item:active { transform: scale(.97); }
+.btn.ghost { background: var(--card); color: var(--fg); }
+.btn.good { background: var(--sell); } .btn.warn { background: var(--credit); } .btn.red { background: var(--spend); color: #fff; }
+input.in, select.in { border-radius: 14px; background: var(--card); border: 2px solid var(--line); min-height: 54px; }
+.sheet input.in, .sheet select.in { background: var(--bg); border-color: transparent; }
+input.in:focus, select.in:focus { outline: none; border-color: var(--accent) !important; }
+.sheet h3 { font-size: 22px; font-weight: 800; }
+.card h2 { font-size: 18px; }
+svg.i { width: 1.25em; height: 1.25em; vertical-align: -.26em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+header.top { background: var(--card); border-bottom: 0; box-shadow: 0 1px 0 var(--line); }
+header.top h1 { font-size: 22px; }
+.stat.hero { background: var(--hero, var(--profit)); color: #fff; }
+.dot { border-radius: 50%; width: 44px; height: 44px; color: var(--accent); }
+.dot.c-sell { background: var(--good-soft); color: var(--good); } .dot.c-credit { background: var(--warn-soft); color: var(--warn); } .dot.c-spend { background: var(--bad-soft); color: var(--bad); }
+/* tab bar with the sell button in the middle */
+nav.tabs { box-shadow: 0 -4px 20px rgb(16 24 43 / .08); border-top: 0; align-items: end; }
+.tab .i svg.i { width: 26px; height: 26px; display: block; }
+.tab { font-size: 13px; font-weight: 700; } .tab.on { background: none; }
+.tab[data-go="customers"].on { color: var(--credit); } .tab[data-go="expenses"].on { color: var(--spend); } .tab[data-go="products"].on { color: var(--goods); }
+.tab.sell-tab { color: var(--sell); }
+.tab.sell-tab > .i { background: var(--sell); color: #fff; width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; margin-top: -30px; border: 5px solid var(--bg); box-shadow: 0 6px 14px rgb(10 143 78 / .35); }
+.tab.sell-tab > .i svg.i { width: 30px; height: 30px; }
+/* home */
+.big-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.big-act { border: 0; border-radius: 24px; color: #fff; padding: 20px 14px 18px; min-height: 168px; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: start; transition: transform .08s; }
+.big-act svg.i { width: 54px; height: 54px; stroke-width: 1.8; }
+.big-act b { font-size: 27px; line-height: 1.15; display: block; } .big-act small { font-size: 14px; opacity: .92; }
+.minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 10px; }
+.mini { border: 0; background: var(--card); color: var(--fg); border-radius: 18px; padding: 12px 4px; box-shadow: var(--shadow); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; transition: transform .08s; }
+.mini .ring { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff; } .mini svg.i { width: 24px; height: 24px; }
+.today { background: var(--fg); color: var(--bg); border-radius: 22px; padding: 16px 18px; display: flex; align-items: center; gap: 12px; border: 0; width: 100%; text-align: start; cursor: pointer; }
+.today .grow { flex: 1; } .today .v { font-size: 30px; font-weight: 800; line-height: 1.2; } .today small { opacity: .75; font-size: 14px; }
+.today .side { text-align: center; padding-inline-start: 14px; border-inline-start: 1px solid rgb(128 128 128 / .45); } .today .side b { font-size: 19px; display: block; }
+/* products */
+.products { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.prod { position: relative; border: 0; border-radius: 18px; box-shadow: var(--shadow); padding: 10px 8px 12px; align-items: center; text-align: center; gap: 4px; transition: transform .08s; }
+.prod .ava { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; color: #fff; font-size: 24px; font-weight: 800; margin-bottom: 2px; }
+.prod b { font-size: 15px; line-height: 1.25; } .prod > span { font-size: 12px; } .prod > .ava { font-size: 24px; } .prod > .pr { color: var(--good); font-weight: 800; font-size: 17px; } .prod > .pr .num { font-size: inherit; color: inherit; }
+.prod .n { position: absolute; top: -6px; inset-inline-start: -4px; background: var(--sell); color: #fff; min-width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; font-size: 14px; font-weight: 800; padding: 0 6px; }
+.ava.s { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; font-size: 20px; font-weight: 800; flex: none; }
+.pay2 { display: grid; grid-template-columns: 1.5fr 1fr; gap: 10px; }
+.pay2 .btn { min-height: 58px; font-size: 19px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.paybar .inner { display: block; } .paybar .sum { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; } .paybar .big { font-size: 30px; }
+.paybar { border-top: 0; box-shadow: 0 -4px 20px rgb(16 24 43 / .1); inset: auto 0 calc(70px + env(safe-area-inset-bottom, 0px)) 0; padding-bottom: 20px; }
+body.selling .sell-tab > .i { margin-top: 0; width: 34px; height: 34px; border: 0; box-shadow: none; } body.selling .sell-tab > .i svg.i { width: 20px; height: 20px; }
+.cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+.bar { height: 10px; border-radius: 5px; background: var(--bg); overflow: hidden; margin-top: 4px; } .bar i { display: block; height: 100%; background: var(--spend); border-radius: 5px; }
+@media (min-width: 900px) {
+  .tab.sell-tab > .i, body.selling .sell-tab > .i { width: 34px; height: 34px; margin: 0; border: 0; box-shadow: none; } .tab.sell-tab > .i svg.i { width: 20px; height: 20px; }
+  .tab.on { background: var(--accent-soft); } nav.tabs { align-items: stretch; }
+  .products { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } .big-act { min-height: 190px; padding: 26px; } .big-act b { font-size: 34px; }
+  .paybar { inset: auto 0 0 0; padding: 14px 16px; border: 0; border-radius: 20px; }
+}
 /* On phones the sell screen is one column with the invoice above the products. */
 .sell, .sell-main, .sell-side { display: contents; }
 #prodGrid { order: 5; } .sell .spacer { order: 6; } .cart { order: 3; }
 .find { display: flex; gap: 8px; } .find .in { flex: 1; min-width: 0; }
 .scan-btn { flex: none; min-width: 64px; font-size: 22px; padding: 8px 14px; }
 .linkish { border: 0; background: none; color: var(--accent); font-weight: 700; padding: 8px 4px; cursor: pointer; min-height: 40px; }
-.cart-tools { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.cart-tools { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; }
 .who { border: 1px solid var(--line); background: var(--card); border-radius: 99px; padding: 6px 12px; font-weight: 700; cursor: pointer; min-height: 40px; }
 .scanner { position: fixed; inset: 0; z-index: 40; background: #000; color: #fff; display: flex; flex-direction: column; }
 .scanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.scanner .frame { position: absolute; inset: 50% auto auto 50%; width: min(78vw, 420px); height: min(50vw, 260px); transform: translate(-50%, -60%); border: 3px solid #2dd4bf; border-radius: 18px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); }
+.scanner .frame { position: absolute; inset: 50% auto auto 50%; width: min(78vw, 420px); height: min(50vw, 260px); transform: translate(-50%, -60%); border: 3px solid #3ee08f; border-radius: 18px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .45); }
 .scanner .top, .scanner .bot { position: relative; z-index: 1; padding: 16px; display: flex; align-items: center; gap: 10px; }
 .scanner .top { padding-top: calc(16px + env(safe-area-inset-top, 0px)); } .scanner .top b { flex: 1; }
 .scanner .bot { margin-top: auto; flex-direction: column; padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
@@ -197,7 +254,7 @@ body.locked nav.tabs, body.locked header.top { display: none; }
 @media (prefers-reduced-motion: no-preference) { .sheet { animation: up .18s ease-out; } @keyframes up { from { transform: translateY(24px); opacity: .6; } } }
 
 @media print {
-  :root { --bg: #fff; --card: #fff; --fg: #000; --muted: #444; --line: #ccc; --accent: #0f766e; --good: #15803d; --warn: #b45309; --bad: #b91c1c; color-scheme: light; }
+  :root { --bg: #fff; --card: #fff; --fg: #000; --muted: #444; --line: #ccc; --accent: #0a8f4e; --good: #15803d; --warn: #b45309; --bad: #b91c1c; color-scheme: light; }
   body.doc > *:not(#printRoot) { display: none !important; }
   body.doc #printRoot { display: flex; flex-wrap: wrap; gap: 3mm; }
   #printRoot img { break-inside: avoid; }
@@ -221,10 +278,11 @@ body.locked nav.tabs, body.locked header.top { display: none; }
 </header>
 <main class="wrap" id="view"></main>
 <nav class="tabs" id="tabs" aria-label="الأقسام">
-  <button class="tab" data-go="sell"><span class="i">🛒</span>بيع</button>
+  <button class="tab" data-go="home"><span class="i">🏠</span>الرئيسية</button>
   <button class="tab" data-go="customers"><span class="i">📒</span>الآجل</button>
+  <button class="tab sell-tab" data-go="sell"><span class="i">🛒</span>بيع</button>
   <button class="tab" data-go="products"><span class="i">📦</span>البضاعة</button>
-  <button class="tab" data-go="more" data-owner><span class="i">📊</span>الحسابات</button>
+  <button class="tab" data-go="expenses" data-owner><span class="i">💵</span>المصاريف</button>
 </nav>
 <div id="sheetRoot"></div>
 <div id="printRoot"></div>
@@ -346,6 +404,27 @@ function summary(range) {
   return { count: sales.length, cash, credit, total: cash + credit, profit, cost, discounts, expenses, net: profit - expenses, collected, purchases, cashIn: cash + collected };
 }
 
+// ---------- Icons ----------
+// Symbols in the texts below are drawn as one set of line icons, so they look the same on every phone.
+const ICONS = {
+  '🏠': 'M3 11l9-8 9 8M5 9.5V21h5v-6h4v6h5V9.5', '🛒': 'M2 3h3l2.6 12.4a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.5L21.5 7H6M10 21h.01M18 21h.01', '📒': 'M5 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5zM9 3v18M12.5 8H16M12.5 12H16',
+  '📦': 'M21 8l-9-5-9 5v8l9 5 9-5zM3.3 8.2L12 13l8.7-4.8M12 13v8M7.5 5.5l9 5', '➕': 'M12 5v14M5 12h14', '🆕': 'M20 12V8l-8-5-9 5v8l9 5M3.3 8.2L12 13l8-4.6M12 13v8M19 15v6M16 18h6', '📊': 'M4 20V10M10 20V4M16 20v-7M22 20H2', '📷': 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 8v8M12 8v8M16 8v8',
+  '🎁': 'M4 12v9h16v-9M2 7h20v5H2zM12 21V7M12 7H8a2.5 2.5 0 1 1 2.5-3C11.5 5 12 7 12 7zM12 7h4a2.5 2.5 0 1 0-2.5-3C12.500 5 12 7 12 7z', '👤': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', '🖨️': 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z', '📤': 'M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M12 15V3M7.500 7.500L12 3l4.500 4.500',
+  '🗑': 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6', '🚚': 'M2 5h12v12H2zM14 9h4l4 4v4h-8M6.500 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17.500 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', '💵': 'M2 6h20v12H2zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 12h.01M18 12h.01', '⚙️': 'M3 6h11M18 6h3M3 12h3M10 12h11M3 18h9M16 18h5M16 4v4M8 10v4M14 16v4',
+  '🏷️': 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.500 7.500h.01', '🔐': 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2', '👑': 'M3 7l4.500 5L12 4l4.500 8L21 7l-2 12H5z', '🧑‍💼': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', '🧾': 'M5 3v18l2.500-2 2.500 2 2-2 2 2 2.500-2 2.500 2V3zM9 8h6M9 12h6',
+  '⚠️': 'M12 3L2 20h20zM12 10v4M12 17h.01', '💬': 'M21 12a8.500 8.500 0 0 1-12.500 7.500L3 21l1.600-5A8.500 8.500 0 1 1 21 12z', '📁': 'M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z', '📂': 'M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z', '💾': 'M4 4h12l4 4v12H4zM8 4v5h7V4M8 20v-7h8v7', '📄': 'M6 2h8l5 5v15H6zM14 2v5h5',
+  '🔦': 'M13 2L4 14h7l-1 8 9-12h-7z', '📞': 'M5 3h4l2 5-2.500 1.500a12 12 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z', '🛍️': 'M5 8h14l1 13H4zM8.500 8a3.500 3.500 0 0 1 7 0', '💡': 'M9 18h6M10 21h4M8 15a6 6 0 1 1 8 0c-.8.700-1 1.500-1 3H9c0-1.500-.200-2.300-1-3z', '🚰': 'M12 3s7 7.500 7 12a7 7 0 0 1-14 0c0-4.500 7-12 7-12z',
+  '👷': 'M3 17h18M5 17v-2a7 7 0 0 1 14 0v2M10 8.300V5h4v3.300', '👥': 'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4.300a4 4 0 0 1 0 7.400M18 14.500a7 7 0 0 1 4 6.500', '🙋': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0', '🔧': 'M14.500 6a4.500 4.500 0 0 0-6 5.700L3 17.200 6.800 21l5.500-5.500a4.500 4.500 0 0 0 5.700-6L15 12.500 11.500 9z', '📶': 'M2 9a15 15 0 0 1 20 0M5.500 13a10 10 0 0 1 13 0M9 16.800a5 5 0 0 1 6 0M12 20h.01',
+};
+const icon = d => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICON_RE = new RegExp(Object.keys(ICONS).sort((a, b) => b.length - a.length).join('|'), 'g');
+function drawIcons(root) {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hits = [];
+  for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.search(ICON_RE) >= 0 && !/^(SCRIPT|STYLE|OPTION|TEXTAREA|TITLE)$/.test(n.parentNode.tagName)) hits.push(n);
+  hits.forEach(n => { const box = document.createElement('template'); box.innerHTML = esc(n.data).replace(ICON_RE, e => icon(ICONS[e])); n.replaceWith(box.content); });
+}
+new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) drawIcons(n); else if (n.nodeType === 3 && n.parentNode) drawIcons(n.parentNode); }))).observe(document.documentElement, { childList: true, subtree: true });
+
 // ---------- UI helpers ----------
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -383,6 +462,28 @@ const welcome = () => db.settings.name ? '' : `<div class="card no-print"><h2>أ
     <div class="stack"><input class="in" id="shopName" placeholder="اسم المحل"><div class="grid2">
     <button class="btn" data-act="saveName">ابدأ</button>${db.products.length || db.sales.length ? '' : '<button class="btn soft" data-act="demo">بيانات تجريبية</button>'}</div></div></div>`;
 
+screens.home = () => {
+  const t = summary(period('today')), owner = isOwner(), low = db.products.filter(p => p.qty <= (p.low ?? 3));
+  const owe = db.customers.filter(c => balanceOf(c.id) > 0).length;
+  const mini = (ic, text, color, attr) => `<button class="mini" ${attr}><span class="ring" style="background:var(--${color})">${ic}</span>${text}</button>`;
+  return `${welcome()}
+  <div class="big-acts">
+    <button class="big-act" style="background:var(--sell)" data-go="sell">🛒<span><b>بيع</b><small>كاش أو آجل</small></span></button>
+    ${owner ? `<button class="big-act" style="background:var(--goods)" data-act="newProduct">🆕<span><b>إضافة صنف</b><small>${db.products.length ? `عندك ${db.products.length} صنف` : 'ابدأ من هنا'}</small></span></button>`
+      : `<button class="big-act" style="background:var(--credit)" data-go="customers">📒<span><b>الآجل</b><small>${owe} عميل عليهم فلوس</small></span></button>`}
+  </div>
+  <div class="minis">
+    ${mini('📷', 'سكان وبيع', 'sell', 'data-act="homeScan"')}
+    ${mini('💵', 'استلمت دفعة', 'credit', 'data-act="payment"')}
+    ${owner ? mini('🚚', 'بضاعة وصلت', 'goods', 'data-act="restock"') + mini('🧾', 'مصروف', 'spend', 'data-act="expense"') : ''}
+  </div>
+  ${owner ? `<button class="today" data-go="more"><div class="grow"><small>مبيعات النهارده (${t.count} فاتورة)</small><div class="v">${money(t.total)}</div></div>
+    <div class="side"><small>الربح</small><b>${money(t.net)}</b></div><div class="side">📊<small style="display:block">التقارير</small></div></button>` : ''}
+  ${owner ? `<div class="card item" data-go="customers" style="padding:14px"><div class="dot c-credit">📒</div><div class="grow"><div class="t">ليك عند الناس</div><div class="s">${owe ? `${owe} عميل عليهم آجل` : 'مفيش حد عليه فلوس'}</div></div><div class="amt" style="font-size:20px;color:var(--warn)">${money(owedTotal())}</div></div>` : ''}
+  ${owner && low.length ? `<div class="card item" data-go="products" style="padding:14px"><div class="dot c-spend">⚠️</div><div class="grow"><div class="t">${low.length} صنف قرب يخلص</div><div class="s">${low.slice(0, 4).map(p => esc(p.name)).join('، ')}</div></div></div>` : ''}
+  ${recentSales(5)}`;
+};
+
 function recentSales(n) {
   const list = [...db.sales].sort((a, b) => b.date.localeCompare(a.date)).slice(0, n);
   if (!list.length) return '';
@@ -390,11 +491,14 @@ function recentSales(n) {
 }
 const saleItem = s => {
   const c = customer(s.customerId);
-  return `<div class="item" data-sale="${s.id}"><div class="dot">${s.type === 'cash' ? '💵' : '📒'}</div>
+  return `<div class="item" data-sale="${s.id}"><div class="dot ${s.type === 'cash' ? 'c-sell' : 'c-credit'}">${s.type === 'cash' ? '💵' : '📒'}</div>
     <div class="grow"><div class="t">${esc(s.items.map(i => (i.qty > 1 ? fmt(i.qty) + '× ' : '') + i.name).join('، '))}</div>
     <div class="s">${fday(s.date)} ${ftime(s.date)}${c ? ' • ' + esc(c.name) : ''}${s.user ? ' • ' + esc(s.user) : ''}${s.discount ? ' • خصم ' + moneyTxt(s.discount) : ''}</div></div>
     <div><div class="amt">${money(saleTotal(s))}</div><span class="pill ${s.type === 'cash' ? 'good' : 'warn'}">${s.type === 'cash' ? 'كاش' : 'آجل'}</span></div></div>`;
 };
+
+const HUES = ['#1d4ed8', '#0a8f4e', '#d9600a', '#6d3bd1', '#c8233a', '#0e7c93', '#a8458f', '#7a5b13'];
+const ava = (p, cls = 'ava') => { let h = 0; for (const c of p.name) h = (h * 31 + c.codePointAt(0)) >>> 0; return `<span class="${cls}" style="background:${HUES[h % HUES.length]}">${esc([...p.name.trim().replace(/^ال(?=..)/, '')][0] || '؟')}</span>`; };
 
 // --- Sell ---
 let cart = null;
@@ -440,11 +544,10 @@ const cartCost = () => cart.lines.reduce((a, l) => a + l.qty * l.cost, 0);
 screens.sell = () => {
   cart = cart || reopenCart() || newCart();
   const c = customer(cart.customerId), credit = cart.type === 'credit', live = db.offers.filter(offerLive);
-  const who = c ? `<button class="linkish" data-act="pickCustomer">👤 ${esc(c.name)}${credit ? ` (عليه ${moneyTxt(balanceOf(c.id))})` : ''}</button>${credit ? '' : '<button class="linkish" data-act="dropCustomer" aria-label="شيل العميل">✕</button>'}`
-    : `<button class="linkish" data-act="pickCustomer">👤 ${credit ? 'اختار العميل' : '+ عميل (اختياري)'}</button>`;
-  return `${welcome()}<div class="sell"><div class="sell-main">
-  <div class="seg cash"><button class="c ${credit ? '' : 'on'}" data-type="cash">💵 كاش</button>
-    <button class="d ${credit ? 'on' : ''}" data-type="credit">📒 آجل</button></div>
+  const who = c ? `<button class="linkish" data-act="pickCustomer">👤 ${esc(c.name)}</button><button class="linkish" data-act="dropCustomer" aria-label="شيل العميل">✕</button>`
+    : `<button class="linkish" data-act="pickCustomer">👤 + عميل</button>`;
+  return `<div class="sell"><div class="sell-main">
+  ${credit && c ? `<div class="card row" style="background:var(--warn-soft);color:var(--warn);padding:10px 14px"><b class="grow">📒 بيع آجل لـ ${esc(c.name)}</b><button class="linkish" data-act="dropCustomer">إلغاء</button></div>` : ''}
   <div class="find"><input class="in" id="q" placeholder="🔍 اسم الصنف أو السيريال" value="${esc(cart.q)}" autocomplete="off">
     <button class="btn scan-btn" data-act="scan" aria-label="سكان باركود أو QR" title="سكان باركود أو QR">📷</button></div>
   <div class="keys"><kbd>Enter</kbd> يضيف الصنف (أو قارئ الباركود) &nbsp; <kbd>F2</kbd> بيع جديد &nbsp; <kbd>F9</kbd> إتمام البيع</div>
@@ -453,19 +556,19 @@ screens.sell = () => {
     ${cart.lines.map((l, i) => `<div class="cart-line"><div><b>${esc(l.name)}</b><div class="muted">${money(l.price)}</div></div>
       <div class="qty"><button data-minus="${i}" aria-label="أقل">−</button><input class="qn num" data-qty="${i}" inputmode="decimal" aria-label="الكمية" value="${l.qty}"><button data-plus="${i}" aria-label="أكتر">+</button></div>
       <b class="num" id="lt${i}">${fmt(l.qty * l.price)}</b></div>`).join('')}
-    <div class="cart-tools">${who}${live.length ? '<button class="linkish" data-act="pickOffer">🎁 عرض</button>' : ''}${canDiscount() && !cart.discOpen ? '<button class="linkish" data-act="openDisc">٪ خصم</button>' : ''}<button class="linkish" data-act="clearCart" style="color:var(--bad)">🗑 فضّي</button></div>
+    <div class="cart-tools">${who}${live.length ? '<button class="linkish" data-act="pickOffer">🎁 عرض</button>' : ''}${canDiscount() && !cart.discOpen ? '<button class="linkish" data-act="openDisc">٪ خصم</button>' : ''}<button class="linkish" data-act="clearCart" style="color:var(--bad);margin-inline-start:auto" aria-label="فضّي الفاتورة" title="فضّي الفاتورة">🗑</button></div>
     ${cart.discOpen && canDiscount() ? `<div class="stack" style="margin-top:6px">
       <div class="row"><input class="in grow" id="disc" inputmode="decimal" placeholder="${cart.discMode === 'pct' ? 'نسبة الخصم ٪' : 'قيمة الخصم بالجنيه'}" value="${cart.discInput || ''}">
         <div class="seg" style="width:120px"><button data-disc="amount" class="${cart.discMode === 'amount' ? 'on' : ''}">جنيه</button><button data-disc="pct" class="${cart.discMode === 'pct' ? 'on' : ''}">٪</button></div></div>
       <div class="chips">${[5, 10, 15, 20].map(p => `<button class="chip" data-pct="${p}">${p}٪</button>`).join('')}<button class="chip" data-pct="0">بدون خصم</button></div></div>` : ''}
     <div id="sums"></div>
-    ${credit ? `<label class="f" style="margin-top:10px">دفع كام دلوقتي؟ (اختياري)<input class="in" id="paid" inputmode="decimal" value="${cart.paid || ''}" placeholder="0"></label>` : ''}
   </div>
-  <div class="paybar"><div class="inner"><div class="grow"><div class="muted" id="pieces"></div><div class="big" id="payTotal">${money(cartTotal())}</div></div>
-    <button class="btn ${credit ? 'warn' : 'good'}" data-act="finish" style="min-width:150px">${credit ? 'سجّل آجل' : 'تم البيع'}</button></div></div>
-  <div class="spacer" style="height:80px"></div>` : `<div class="card keys" style="text-align:center;padding:40px 16px">🛒<br>دوس على صنف أو اعمل سكان عشان يتضاف</div>`}</div></div>`;
+  <div class="paybar"><div class="inner"><div class="sum"><span class="muted" id="pieces"></span><span class="big" id="payTotal">${money(cartTotal())}</span></div>
+    <div class="pay2"><button class="btn good" data-act="finish">💵 بيع كاش</button><button class="btn warn" data-act="finishCredit">📒 آجل</button></div></div></div>
+  <div class="spacer" style="height:150px"></div>` : `<div class="card keys" style="text-align:center;padding:40px 16px">🛒<br>دوس على صنف أو اعمل سكان عشان يتضاف</div>`}</div></div>`;
 };
 function prodGrid() {
+  const inCart = {}; cart.lines.forEach(l => { if (l.pid) inCart[l.pid] = l.qty; });
   // Best sellers of the last month come first.
   const sold = {}, since = new Date(Date.now() - 30 * 864e5).toISOString();
   db.sales.forEach(s => { if (s.date > since) s.items.forEach(i => { sold[i.pid] = (sold[i.pid] || 0) + 1; }); });
@@ -474,8 +577,8 @@ function prodGrid() {
   if (!db.products.length) return isOwner() ? empty('📦', 'ضيف أول صنف، وبعد كده البيع بضغطة أو بسكان', 'إضافة صنف', 'newProduct') : empty('📦', 'صاحب المحل لسه ما ضافش أصناف');
   const more = prods.length - 60;
   return `<div class="products">${prods.slice(0, 60).map(p => `<button class="prod ${p.qty <= 0 ? 'out' : ''}" data-add="${p.id}">
-    <b>${esc(p.name)}</b><span>${money(p.price)}</span><span>${p.qty <= 0 ? 'خلص' : 'متاح ' + fmt(p.qty)}</span></button>`).join('')}
-    <button class="prod" data-act="freeItem"><b>+ صنف حر</b><span>مش متسجل</span></button></div>${more > 0 ? `<p class="muted">وفيه ${more} صنف كمان، اكتب اسمه فوق أو اعمل سكان</p>` : ''}`;
+    ${inCart[p.id] ? `<i class="n" style="font-style:normal">${fmt(inCart[p.id])}</i>` : ''}${ava(p)}<b>${esc(p.name)}</b><span class="pr">${money(p.price)}</span><span>${p.qty <= 0 ? 'خلص' : 'باقي ' + fmt(p.qty)}</span></button>`).join('')}
+    <button class="prod" data-act="freeItem"><span class="ava" style="background:var(--muted)">➕</span><b>صنف مش متسجل</b><span>اسم وسعر بس</span></button></div>${more > 0 ? `<p class="muted">وفيه ${more} صنف كمان، اكتب اسمه فوق أو اعمل سكان</p>` : ''}`;
 }
 function drawSums() {
   const el = $('#sums'); if (!el) return;
@@ -486,7 +589,7 @@ function drawSums() {
     ${d ? `<div class="sumrow"><span>الخصم${cart.discMode === 'pct' ? ` (${fmt(cart.discInput)}٪)` : ''}</span><span style="color:var(--bad)">− ${money(d)}</span></div>` : ''}
     ${offs.length || d ? `<div class="sumrow total"><span>الصافي</span><span>${money(t)}</span></div>` : ''}
     ${isOwner() && $('.keys') && matchMedia('(min-width: 900px)').matches ? `<div class="sumrow muted"><span>ربحك من البيعة دي</span><span>${money(profit)}</span></div>` : ''}
-    ${cart.type === 'credit' ? `<div class="sumrow"><span>هيتسجل عليه</span><b style="color:var(--warn)">${money(Math.max(0, t - Math.min(cart.paid, t)))}</b></div>` : ''}`;
+    `;
   const pt = $('#payTotal'); if (pt) { pt.innerHTML = money(t); $('#pieces').textContent = `${fmt(cart.lines.reduce((a, l) => a + l.qty, 0))} قطعة`; }
   keepCart();
 }
@@ -497,9 +600,25 @@ function addToCart(p, quiet) {
   if (l) l.qty++; else cart.lines.unshift({ pid: p.id, name: p.name, price: p.price, cost: p.cost, qty: 1 });
   if (!quiet) render();
 }
+/** Credit: who takes the goods, and what they pay now (often nothing). */
+function creditSheet() {
+  if (!cart.lines.length) return toast('ضيف صنف الأول');
+  const c = customer(cart.customerId);
+  if (!c) return pickCustomerSheet(x => { cart.customerId = x.id; creditSheet(); }, 'البيع الآجل لمين؟');
+  const t = cartTotal(), b = balanceOf(c.id);
+  sheet(`<h3>📒 آجل على ${esc(c.name)}</h3><div class="sumrow"><span>الفاتورة دي</span><b>${money(t)}</b></div>${b > 0 ? `<div class="sumrow"><span>عليه من قبل كده</span><b>${money(b)}</b></div>` : ''}
+    <div class="stack" style="margin-top:10px"><label class="f">دفع كام دلوقتي؟ (سيبه فاضي لو مدفعش)<input class="in" id="crPaid" inputmode="decimal" placeholder="0"></label>
+    <div class="sumrow total"><span>هيبقى عليه</span><span id="crLeft" style="color:var(--warn)"></span></div>
+    <button class="btn warn" id="crOk">سجّل آجل</button><div class="grid2"><button class="btn ghost" id="crWho">عميل تاني</button><button class="btn ghost" data-close>رجوع</button></div></div>`, s => {
+    const q = x => s.querySelector(x), draw = () => { cart.paid = Math.min(t, num(q('#crPaid').value)); q('#crLeft').innerHTML = money(Math.max(0, b + t - cart.paid)); };
+    q('#crPaid').oninput = draw; draw();
+    q('#crWho').onclick = () => { cart.customerId = ''; creditSheet(); };
+    q('#crOk').onclick = () => { draw(); cart.type = 'credit'; closeSheet(); finishSale(); };
+  });
+}
 function finishSale() {
   if (!cart.lines.length) return toast('ضيف صنف الأول');
-  if (cart.type === 'credit' && !customer(cart.customerId)) return pickCustomerSheet(c => { cart.customerId = c.id; finishSale(); });
+  if (cart.type === 'credit' && !customer(cart.customerId)) return creditSheet();
   const s = { id: uid(), no: db.seq++, date: new Date().toISOString(), type: cart.type,
     customerId: customer(cart.customerId) ? cart.customerId : '', ...by(),
     items: cart.lines.map(l => ({ pid: l.pid, name: l.name, qty: l.qty, price: l.price, cost: l.cost })),
@@ -512,7 +631,7 @@ function finishSale() {
 }
 function doneSheet(s) {
   const c = customer(s.customerId);
-  sheet(`<div style="text-align:center"><div style="font-size:44px">✅</div><div class="muted">${s.type === 'cash' ? 'اتباع كاش' : 'اتسجل على ' + esc(c ? c.name : '')} • فاتورة #${s.no}</div>
+  sheet(`<div style="text-align:center"><div style="width:76px;height:76px;border-radius:50%;background:var(--sell);color:#fff;display:grid;place-items:center;margin:0 auto 8px;font-size:38px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="stroke-width:3"><path d="M5 12.5l4.500 4.500L19 7.500"/></svg></div><div class="muted">${s.type === 'cash' ? 'اتباع كاش' : 'اتسجل على ' + esc(c ? c.name : '')} • فاتورة #${s.no}</div>
     <div class="big" style="font-size:34px">${money(saleTotal(s))}</div></div>
     <div class="stack" style="margin-top:12px"><button class="btn good" data-close id="nextSale">بيعة جديدة</button>
     <div class="grid2"><button class="btn soft" id="dPrint">🖨️ اطبع</button><button class="btn soft" id="dShare">📤 ابعت الفاتورة</button></div>
@@ -538,15 +657,15 @@ function creditList() {
   const list = db.customers.filter(c => finds(q, c.name, c.phone)).map(c => ({ c, b: balanceOf(c.id) })).sort((a, b) => b.b - a.b || a.c.name.localeCompare(b.c.name, 'ar'));
   if (!list.length) return q ? '<p class="muted">مفيش عميل بالاسم ده</p>' : empty('📒', 'لما تبيع آجل لعميل هيظهر هنا بحسابه', 'إضافة عميل', 'newCustomer');
   return `<div class="list">${list.map(({ c, b }) => { const n = b > 0 ? daysOwing(c.id) : 0;
-    return `<div class="item" data-cust="${c.id}"><div class="dot">👤</div><div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${n > 0 ? `ما دفعش بقاله ${n} ${n >= 3 && n <= 10 ? 'أيام' : 'يوم'}` : esc(c.phone || '')}</div></div>
+    return `<div class="item" data-cust="${c.id}"><div class="dot">👤</div><div class="grow"><div class="t">${esc(c.name)}</div><div class="s">${n > 0 ? `ما دفعش بقاله ${n === 1 ? 'يوم' : n === 2 ? 'يومين' : n + (n <= 10 ? ' أيام' : ' يوم')}` : esc(c.phone || '')}</div></div>
     ${b > 0 ? `<div style="text-align:end"><div class="amt" style="color:var(--warn)">${money(b)}</div>${n >= 30 ? '<span class="pill bad">متأخر</span>' : ''}</div>` : b < 0 ? `<span class="pill good">ليه ${moneyTxt(-b)}</span>` : '<span class="pill good">مسدد</span>'}</div>`; }).join('')}</div>`;
 }
 screens.customers = () => {
   const n = db.customers.filter(c => balanceOf(c.id) > 0).length;
   return `
-  <div class="stats"><div class="stat hero"><div class="label">إجمالي الآجل اللي عند الناس</div><div class="value">${money(owedTotal())}</div>
+  <div class="stats"><div class="stat hero" style="--hero:var(--credit)"><div class="label">إجمالي الآجل اللي عند الناس</div><div class="value">${money(owedTotal())}</div>
     <div class="label">${n} عميل عليهم فلوس</div></div></div>
-  <div class="grid2"><button class="btn warn" data-act="sellCredit">🛒 بيع آجل</button><button class="btn" data-act="payment">💵 استلمت دفعة</button></div>
+  <div class="grid2"><button class="btn warn" data-act="sellCredit">🛒 بيع آجل</button><button class="btn good" data-act="payment">💵 استلمت دفعة</button></div>
   ${db.customers.length > 5 ? `<input class="in" id="creditQ" placeholder="🔍 اسم العميل أو تليفونه" value="${esc(creditQ)}" autocomplete="off">` : ''}
   <div class="card" id="creditList">${creditList()}</div>
   ${db.customers.length ? '<button class="btn ghost" data-act="newCustomer">+ عميل جديد</button>' : ''}`;
@@ -593,7 +712,7 @@ function stockList() {
   const owner = isOwner(), all = db.products.filter(p => finds(stockQ, p.name, p.code)).sort((a, b) => a.name.localeCompare(b.name, 'ar')), list = all.slice(0, 200);
   if (!db.products.length) return owner ? empty('📦', 'ضيف أصنافك: الاسم وسعر البيع، والسيريال بيتعمل لوحده أو بسكان', 'إضافة صنف', 'newProduct') : empty('📦', 'لسه مفيش أصناف');
   if (!list.length) return '<p class="muted">مفيش صنف بالاسم ده</p>';
-  return `<div class="list">${list.map(p => `<div class="item" data-prod="${p.id}"><div class="dot">📦</div>
+  return `<div class="list">${list.map(p => `<div class="item" data-prod="${p.id}">${ava(p, 'ava s')}
     <div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${p.code ? `<span class="num">${esc(p.code)}</span> • ` : ''}بيع ${moneyTxt(p.price)}${owner ? ` • شراء ${moneyTxt(p.cost)}` : ''}</div></div>
     <div style="text-align:end"><div class="amt num">${fmt(p.qty)}</div><span class="pill ${p.qty <= 0 ? 'bad' : p.qty <= (p.low ?? 3) ? 'warn' : 'good'}">${p.qty <= 0 ? 'خلص' : p.qty <= (p.low ?? 3) ? 'قرب يخلص' : 'متاح'}</span></div></div>`).join('')}</div>${all.length > list.length ? `<p class="muted">وفيه ${all.length - list.length} صنف كمان، دوّر بالاسم</p>` : ''}`;
 }
@@ -603,7 +722,7 @@ screens.products = () => {
   if (stockTab === 'offers') return seg + offersList();
   const list = db.products;
   return `${seg}
-  ${owner ? `<div class="grid2"><button class="btn" data-act="newProduct">+ صنف جديد</button><button class="btn soft" data-act="restock">🚚 بضاعة وصلت</button></div>` : ''}
+  ${owner ? `<div class="grid2"><button class="btn" data-act="newProduct">🆕 إضافة صنف</button><button class="btn soft" data-act="restock">🚚 بضاعة وصلت</button></div>` : ''}
   ${owner && list.length ? `<div class="card row"><div class="grow"><b>بضاعة المحل</b><div class="muted">${list.length} صنف${low ? ` • ⚠️ ${low} قرب يخلص` : ''}</div></div>
     <div style="text-align:end"><b>${money(stockValue())}</b><div class="muted">بالبيع ${moneyTxt(stockAtPrice())}</div></div></div>` : ''}
   ${list.length > 8 ? `<input class="in" id="stockQ" placeholder="🔍 اسم الصنف أو السيريال" value="${esc(stockQ)}" autocomplete="off">` : ''}
@@ -703,10 +822,25 @@ function pickOfferSheet() {
     s => s.onclick = e => { const i = e.target.closest('[data-o]'); if (i) { closeSheet(); applyOffer(offer(i.dataset.o)); } });
 }
 
+// --- Expenses ---
+let expShow = 'month';
+screens.expenses = () => {
+  const r = period(expShow), list = db.expenses.filter(e => inRange(e.date, r)).sort((a, b) => b.date.localeCompare(a.date)), total = list.reduce((a, e) => a + e.amount, 0);
+  const today = db.expenses.filter(e => inRange(e.date, period('today'))).reduce((a, e) => a + e.amount, 0), cats = {};
+  list.forEach(e => { cats[e.cat] = (cats[e.cat] || 0) + e.amount; });
+  return `
+  <div class="seg">${[['today', 'النهارده'], ['month', 'الشهر ده'], ['last', 'اللي فات'], ['all', 'الكل']].map(([k, t]) => `<button data-exprange="${k}" class="${expShow === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+  <div class="stats"><div class="stat hero" style="--hero:var(--spend)"><div class="label">مصاريف ${r[2]}</div><div class="value">${money(total)}</div>${expShow === 'today' ? '' : `<div class="label">منها النهارده ${moneyTxt(today)}</div>`}</div></div>
+  <div class="card"><h2>صرفت على إيه؟</h2><div class="cats">${EXP.map(([c, i]) => `<button class="mini" style="box-shadow:none;background:var(--bg)" data-expcat="${esc(c)}"><span class="ring" style="background:var(--spend)">${i}</span>${c}</button>`).join('')}</div></div>
+  ${Object.keys(cats).length > 1 ? `<div class="card"><h2>راحت فين</h2>${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<div style="margin-bottom:10px"><div class="sumrow" style="padding:0"><span>${esc(c)}</span><b>${money(v)}</b></div><div class="bar"><i style="width:${Math.max(2, v / total * 100)}%"></i></div></div>`).join('')}</div>` : ''}
+  <div class="card"><h2>كل المصاريف</h2>${list.length ? `<div class="list">${list.slice(0, 100).map(e => `<div class="item" data-exp="${e.id}"><div class="dot c-spend">${expIcon(e.cat)}</div>
+    <div class="grow"><div class="t">${esc(e.cat)}</div><div class="s">${fdate(e.date)}${e.note ? ' • ' + esc(e.note) : ''}</div></div>
+    <div class="amt" style="color:var(--bad)">${money(e.amount)}</div></div>`).join('')}</div>` : '<p class="muted">مفيش مصاريف. دوس على النوع فوق واكتب المبلغ.</p>'}</div>`;
+};
+
 // --- Money / more ---
 screens.more = () => {
   const t = summary(period('today')), m = summary(period('month'));
-  const exp = [...db.expenses].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15);
   const backupOld = !desktop && !android && db.sales.length && (!db.settings.lastBackup || Date.now() - db.settings.lastBackup > 7 * 864e5);
   return `
   <div class="stats">
@@ -717,14 +851,11 @@ screens.more = () => {
     <div class="stat"><div class="label">صافي ربح الشهر</div><div class="value">${money(m.net)}</div></div>
     <div class="stat bad"><div class="label">مصاريف الشهر</div><div class="value">${money(m.expenses)}</div></div>
   </div>
-  <div class="grid2"><button class="btn" data-act="expense">🧾 مصروف جديد</button><button class="btn soft" data-go="reports">🖨️ التقارير</button></div>
+  <div class="grid2"><button class="btn" data-go="reports">🖨️ التقارير</button><button class="btn soft" data-go="expenses">🧾 المصاريف</button></div>
   ${db.users.length ? `<div class="card"><h2>البائعين النهارده</h2>${sellersTable(period('today'))}</div>` : ''}
   ${backupOld ? `<div class="card no-print"><div class="row"><div class="grow"><b>خد نسخة احتياطية</b>
     <div class="muted">البيانات محفوظة على الجهاز ده بس. احفظ نسخة كل أسبوع.</div></div><button class="btn soft" data-act="backup">احفظ</button></div></div>` : ''}
-  ${recentSales(8)}
-  <div class="card"><h2>المصاريف</h2>${exp.length ? `<div class="list">${exp.map(e => `<div class="item" data-exp="${e.id}"><div class="dot">${expIcon(e.cat)}</div>
-    <div class="grow"><div class="t">${esc(e.cat)}${e.note ? ' — ' + esc(e.note) : ''}</div><div class="s">${fdate(e.date)}</div></div>
-    <div class="amt" style="color:var(--bad)">${money(e.amount)}</div></div>`).join('')}</div>` : '<p class="muted">مفيش مصاريف متسجلة</p>'}</div>`;
+  ${recentSales(8)}`;
 };
 
 function sellersTable(range) {
@@ -844,7 +975,7 @@ ${desktop ? `  <div class="card stack"><h2>النسخ التلقائية</h2><p 
 // ---------- Sheets (forms) ----------
 function productSheet(p, preset, after) {
   const isNew = !p; p = p || { name: '', cost: 0, price: 0, qty: 0, low: 3, code: preset || '' };
-  sheet(`<h3>${isNew ? 'صنف جديد' : 'تعديل الصنف'}</h3><div class="stack">
+  sheet(`<h3>${isNew ? '🆕 إضافة صنف' : 'تعديل الصنف'}</h3><div class="stack">
     <label class="f">السيريال / الباركود<div class="find"><input class="in num" id="pCode" value="${esc(p.code || '')}" placeholder="سكان، أو سيبه فاضي يتعمل لوحده"><button class="btn soft scan-btn" id="pScan" type="button" aria-label="سكان السيريال">📷</button></div></label>
     <label class="f">اسم الصنف<input class="in" id="pName" value="${esc(p.name)}"></label>
     <div class="grid2"><label class="f">سعر البيع<input class="in" id="pPrice" inputmode="decimal" value="${p.price || ''}"></label>
@@ -852,7 +983,7 @@ function productSheet(p, preset, after) {
     <p class="muted" id="pMargin" style="margin:0"></p>
     <div class="grid2"><label class="f">الكمية الموجودة<input class="in" id="pQty" inputmode="decimal" value="${p.qty || ''}"></label>
     <label class="f">نبهني لما يوصل<input class="in" id="pLow" inputmode="decimal" value="${p.low ?? 3}"></label></div>
-    <button class="btn" id="pSave">حفظ</button>
+    <button class="btn" id="pSave">حفظ الصنف</button>${isNew && !after ? '<button class="btn soft" id="pMore">حفظ وضيف صنف كمان</button>' : ''}
     ${isNew ? '' : '<div class="grid2"><button class="btn soft" id="pLabel">🏷️ اطبع ملصق</button><button class="btn danger" id="pDel">حذف الصنف</button></div>'}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
     const q = x => s.querySelector(x);
     setTimeout(() => { if (isNew || !p.name) q('#pName').focus(); else document.activeElement && document.activeElement.blur(); }, 80);
@@ -860,15 +991,16 @@ function productSheet(p, preset, after) {
     q('#pCost').oninput = upd; q('#pPrice').oninput = upd; upd();
     q('#pScan').onclick = () => openScanner(code => { q('#pCode').value = code; q('#pName').focus(); }, { title: 'سكان سيريال الصنف' });
     q('#pCode').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); q('#pName').focus(); } };
-    q('#pSave').onclick = () => {
+    const keep = again => {
       const name = q('#pName').value.trim(); if (!name) return toast('اكتب اسم الصنف');
       if (num(q('#pPrice').value) <= 0) return toast('اكتب سعر البيع');
       const code = latin(q('#pCode').value) || newSerial(), same = byCode(code);
       if (same && same !== p) return toast(`السيريال ده متسجل على ${same.name}`);
       Object.assign(p, { name, code, cost: num(q('#pCost').value), price: num(q('#pPrice').value), qty: num(q('#pQty').value), low: num(q('#pLow').value) });
       if (isNew) { p.id = uid(); db.products.push(p); }
-      save(); closeSheet(); if (after) after(p); else render(); toast(`اتحفظ ✅ سيريال ${code}`);
+      save(); closeSheet(); if (after) after(p); else render(); toast(`اتحفظ ${name} ✅ سيريال ${code}`); if (again) productSheet();
     };
+    q('#pSave').onclick = () => keep(false); if (q('#pMore')) q('#pMore').onclick = () => keep(true);
     if (!isNew) { q('#pDel').onclick = () => ask('حذف الصنف؟', p.name, 'حذف', () => { db.products = db.products.filter(x => x !== p); save(); render(); });
       q('#pLabel').onclick = () => labelSheet(p); }
   });
@@ -927,9 +1059,9 @@ function customerSheet(c, after) {
     };
   });
 }
-function pickCustomerSheet(onPick) {
+function pickCustomerSheet(onPick, title = 'اختار العميل') {
   const list = [...db.customers].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-  sheet(`<h3>اختار العميل</h3><div class="stack"><input class="in" id="cq" placeholder="🔍 دوّر بالاسم">
+  sheet(`<h3>${title}</h3><div class="stack"><input class="in" id="cq" placeholder="🔍 دوّر بالاسم">
     <button class="btn soft" id="cNew">+ عميل جديد</button><div class="list" id="cl"></div></div>`, s => {
     const draw = q => s.querySelector('#cl').innerHTML = list.filter(c => finds(q, c.name, c.phone))
       .map(c => `<div class="item" data-pick="${c.id}"><div class="dot">👤</div><div class="grow"><div class="t">${esc(c.name)}</div>
@@ -960,15 +1092,16 @@ function paymentSheet(c) {
     };
   });
 }
-function expenseSheet(e) {
-  const isNew = !e; e = e || { cat: '', amount: 0, note: '', date: new Date().toISOString() };
-  sheet(`<h3>${isNew ? '🧾 مصروف جديد' : 'تعديل المصروف'}</h3><div class="stack">
-    <div class="chips" id="cats">${EXP.map(([c, i]) => `<button class="chip ${e.cat === c ? 'on' : ''}" data-cat="${esc(c)}">${i} ${c}</button>`).join('')}</div>
-    <label class="f">النوع<input class="in" id="eCat" value="${esc(e.cat)}" placeholder="اختار من فوق أو اكتب"></label>
+function expenseSheet(e, cat = '') {
+  const isNew = !e; e = e || { cat, amount: 0, note: '', date: new Date().toISOString() };
+  sheet(`<h3>${isNew ? `${cat ? expIcon(cat) + ' ' + esc(cat) : '🧾 مصروف جديد'}` : 'تعديل المصروف'}</h3><div class="stack">
+    <div class="chips" id="cats" ${cat ? 'hidden' : ''}>${EXP.map(([c, i]) => `<button class="chip ${e.cat === c ? 'on' : ''}" data-cat="${esc(c)}">${i} ${c}</button>`).join('')}</div>
+    <label class="f" ${cat ? 'hidden' : ''}>النوع<input class="in" id="eCat" value="${esc(e.cat)}" placeholder="اختار من فوق أو اكتب"></label>
     <label class="f">المبلغ<input class="in" id="eAmt" inputmode="decimal" value="${e.amount || ''}"></label>
     <label class="f">ملاحظة (اختياري)<input class="in" id="eNote" value="${esc(e.note)}"></label>
     <label class="f">التاريخ<input class="in" id="eDate" type="date" value="${dayKey(e.date)}"></label>
-    <button class="btn" id="eSave">حفظ</button>${isNew ? '' : '<button class="btn danger" id="eDel">حذف</button>'}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    <button class="btn red" id="eSave">حفظ</button>${isNew ? '' : '<button class="btn danger" id="eDel">حذف</button>'}<button class="btn ghost" data-close>إلغاء</button></div>`, s => {
+    if (cat) setTimeout(() => s.querySelector('#eAmt').focus(), 90);
     s.querySelector('#cats').onclick = ev => { const b = ev.target.closest('[data-cat]'); if (!b) return;
       s.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); s.querySelector('#eCat').value = b.dataset.cat; s.querySelector('#eAmt').focus(); };
     s.querySelector('#eSave').onclick = () => {
@@ -1145,7 +1278,7 @@ async function statementCard(c) {
 }
 async function offerCard(o) {
   const p = await pen(900, 1300); let y = 90;
-  p.x.fillStyle = '#0f766e'; p.x.fillRect(0, 0, 900, 150); p.x.fillStyle = '#fff'; p.center(db.settings.name || 'ClientPro', 95, 54, true); p.x.fillStyle = '#000';
+  p.x.fillStyle = '#0a8f4e'; p.x.fillRect(0, 0, 900, 150); p.x.fillStyle = '#fff'; p.center(db.settings.name || 'ClientPro', 95, 54, true); p.x.fillStyle = '#000';
   y = p.center(o.name, 240, 60, true, 820);
   const text = offerText(o); if (text !== o.name) y = p.center(text, y + 14, 38, false, 820);
   if (o.kind !== 'all') { const need = o.kind === 'bundle' ? o.items : [{ pid: o.pid, qty: 1 }], was = need.reduce((a, i) => a + i.qty * (product(i.pid)?.price || 0), 0);
@@ -1196,7 +1329,7 @@ function loginSheet(u) {
     const i = s.querySelector('#lp');
     i.oninput = () => { const v = latin(i.value); if (v.length < 4) return;
       if (Date.now() < waitTill) { i.value = ''; return toast('استنى شوية وجرّب تاني'); }
-      if (pinHash(u.id, v) === u.pin) { badPins = 0; setMe(u); cart = null; closeSheet(); go('sell'); render(); return; }
+      if (pinHash(u.id, v) === u.pin) { badPins = 0; setMe(u); cart = null; closeSheet(); go('home'); render(); return; }
       i.value = ''; beep(false); if (++badPins >= 5) { badPins = 0; waitTill = Date.now() + 30000; } toast('الرقم السري غلط'); };
     const f = s.querySelector('#lf'); if (f) f.onclick = () => sheet(`<h3>رجوع بكود الاسترجاع</h3><div class="stack"><p class="muted">اكتب الكود اللي ظهرلك أول ما شغّلت نظام البائعين.</p>
       <input class="in num" id="rc" inputmode="numeric" aria-label="كود الاسترجاع"><button class="btn" id="rcOk">ادخل</button><button class="btn ghost" data-close>إلغاء</button></div>`, r => {
@@ -1243,7 +1376,7 @@ function restore(file) {
   const rd = new FileReader();
   rd.onload = () => {
     try { const d = JSON.parse(rd.result); const nd = d.db || d; if (nd.v !== 1 || !Array.isArray(nd.products)) throw 0;
-      ask('ترجيع النسخة؟', 'البيانات الحالية على الجهاز ده هتتبدل بالنسخة دي', 'رجّع', () => { db = Object.assign(blank(), nd); cart = null; keepCart(); setMe(null); save(); go('sell'); render(); toast('رجعت البيانات ✅'); }, false);
+      ask('ترجيع النسخة؟', 'البيانات الحالية على الجهاز ده هتتبدل بالنسخة دي', 'رجّع', () => { db = Object.assign(blank(), nd); cart = null; keepCart(); setMe(null); save(); go('home'); render(); toast('رجعت البيانات ✅'); }, false);
     } catch (e) { toast('الملف ده مش نسخة من ClientPro'); }
   };
   rd.readAsText(file);
@@ -1273,30 +1406,33 @@ function demo() {
 }
 
 // ---------- Router & events ----------
-const OWNER_ROUTES = ['more', 'reports', 'settings'];
-const TITLES = { sell: () => db.settings.name || 'ClientPro', customers: () => 'حسابات الآجل', products: () => 'البضاعة والمخزون',
-  more: () => 'الحسابات والمصاريف', reports: () => 'التقارير', settings: () => 'الإعدادات', customer: id => customer(id)?.name || 'العميل' };
+const OWNER_ROUTES = ['expenses', 'more', 'reports', 'settings'];
+const TITLES = { home: () => db.settings.name || 'ClientPro', sell: () => 'بيع', expenses: () => 'المصاريف', customers: () => 'الآجل', products: () => 'البضاعة',
+  more: () => 'الأرباح', reports: () => 'التقارير', settings: () => 'الإعدادات', customer: id => customer(id)?.name || 'العميل' };
 function render() {
   document.body.classList.toggle('locked', locked());
   if (locked()) { view.innerHTML = lockScreen(); return; }
-  let [route, arg] = (location.hash.slice(1) || 'sell').split('-');
-  if (!screens[route] || (OWNER_ROUTES.includes(route) && !isOwner())) route = 'sell';
+  let [route, arg] = (location.hash.slice(1) || 'home').split('-');
+  if (!screens[route] || (OWNER_ROUTES.includes(route) && !isOwner())) route = 'home';
   document.querySelectorAll('[data-owner], #settingsBtn').forEach(x => { x.hidden = !isOwner(); });
   $('#whoBtn').hidden = !me; if (me) $('#whoBtn').textContent = `👤 ${me.name}`;
   view.innerHTML = `<div class="stack">${screens[route](arg)}</div>`;
   $('#title').textContent = TITLES[route](arg);
-  const tab = route === 'customer' ? 'customers' : route === 'reports' ? 'more' : route;
+  const tab = route === 'customer' ? 'customers' : ['reports', 'more'].includes(route) ? 'home' : route;
+  document.body.classList.toggle('selling', route === 'sell' && cart.lines.length > 0);
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.go === tab));
   if (route === 'sell') { drawSums(); keepCart(); }
 }
 window.addEventListener('hashchange', () => { closeSheet(); render(); window.scrollTo(0, 0); });
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-act],[data-add],[data-plus],[data-minus],[data-type],[data-disc],[data-pct],[data-cust],[data-prod],[data-exp],[data-sale],[data-delpay],[data-rk],[data-rp],[data-login],[data-stock],[data-offer],[data-dropoffer],[data-user]');
+  const t = e.target.closest('[data-go],[data-act],[data-add],[data-plus],[data-minus],[data-type],[data-disc],[data-pct],[data-cust],[data-prod],[data-exp],[data-sale],[data-delpay],[data-rk],[data-rp],[data-login],[data-stock],[data-offer],[data-dropoffer],[data-user],[data-expcat],[data-exprange]');
   if (!t || t.closest('.sheet')) return;
   const d = t.dataset;
   if (d.login) return loginSheet(db.users.find(u => u.id === d.login));
   if (locked()) return;
+  if (d.expcat && isOwner()) return expenseSheet(null, d.expcat);
+  if (d.exprange) { expShow = d.exprange; return render(); }
   if (d.stock) { stockTab = d.stock; return render(); }
   if (d.offer) return offerView(offer(d.offer));
   if (d.dropoffer) { cart.offers = cart.offers.filter(x => x.id !== d.dropoffer); return render(); }
@@ -1319,9 +1455,9 @@ document.addEventListener('click', e => {
   const acts = {
     saveName: () => { const n = $('#shopName').value.trim(); if (!n) return toast('اكتب اسم المحل'); db.settings.name = n; save(); render(); },
     demo, backup, payment: () => paymentSheet(), expense: () => expenseSheet(), restock: () => restockSheet(), newProduct: () => productSheet(),
-    newCustomer: () => customerSheet(), freeItem: freeItemSheet, finish: finishSale, print: printReport,
+    newCustomer: () => customerSheet(), freeItem: freeItemSheet, finish: () => { cart.type = 'cash'; finishSale(); }, finishCredit: creditSheet, homeScan: () => { jump('sell'); scanToSell(); }, print: printReport,
     scan: scanToSell, pickOffer: pickOfferSheet, openDisc: () => { cart.discOpen = true; render(); $('#disc').focus(); }, clearCart: () => { cart = newCart(cart.type); render(); },
-    dropCustomer: () => { cart.customerId = ''; render(); }, sellCredit: () => { if (!cart || !cart.lines.length) cart = newCart(); cart.type = 'credit'; go('sell'); },
+    dropCustomer: () => { cart.customerId = ''; cart.type = 'cash'; render(); }, sellCredit: () => pickCustomerSheet(c => { if (!cart || !cart.lines.length) cart = newCart(); cart.type = 'credit'; cart.customerId = c.id; jump('sell'); }, 'البيع الآجل لمين؟'),
     newOffer: () => offerSheet(), newUser: () => userSheet(),
     usersOff: () => ask('إلغاء نظام البائعين؟', 'التطبيق هيفتح من غير رقم سري، وأي حد معاه الجهاز يشوف الأرباح. المبيعات القديمة بتفضل بأسماء البائعين.', 'إلغاء النظام', () => { db.users = []; setMe(null); save(); render(); }),
     pdf: async () => { if (await desktop.savePdf(`${repTitle()}-${dayKey(new Date())}.pdf`)) toast('اتحفظ الـ PDF ✅'); },
@@ -1338,7 +1474,7 @@ document.addEventListener('click', e => {
     saveSettings: () => { db.settings.name = $('#setName').value.trim(); db.settings.phone = $('#setPhone').value.trim(); db.settings.currency = $('#setCur').value.trim() || 'ج.م'; save(); toast('اتحفظ ✅'); render(); },
     openBackups: () => desktop.openBackups(),
     restore: () => $('#restoreFile').click(),
-    wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { db = blank(); cart = null; keepCart(); setMe(null); save(); go('sell'); render(); }),
+    wipe: () => ask('مسح كل البيانات؟', 'كل المبيعات والعملاء والبضاعة هتتمسح من الجهاز ده. خد نسخة احتياطية الأول.', 'امسح كله', () => { db = blank(); cart = null; keepCart(); setMe(null); save(); go('home'); render(); }),
   };
   const ownerOnly = ['newProduct', 'restock', 'expense', 'backup', 'restore', 'wipe', 'demo', 'saveName', 'saveSettings', 'delCustomer', 'newOffer', 'newUser', 'usersOff', 'pdf', 'print', 'openBackups'];
   if (d.act && acts[d.act] && (isOwner() || !ownerOnly.includes(d.act))) acts[d.act]();
@@ -1359,7 +1495,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return closeScanner ? closeScanner() : closeSheet();
   if (locked() || closeScanner || $('#sheetRoot').firstElementChild) return;
   if (e.key === 'F2') { e.preventDefault(); go('sell'); setTimeout(() => $('#q') && $('#q').focus(), 50); }
-  if (e.key === 'F9' && (location.hash || '#sell') === '#sell') { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); finishSale(); }
+  if (e.key === 'F9' && location.hash === '#sell') { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); cart.type === 'credit' ? creditSheet() : finishSale(); }
   // Hand-held barcode readers type the code and press Enter.
   if (e.key === 'Enter' && e.target.id === 'q' && cart.q.trim()) {
     e.preventDefault(); const q = cart.q.trim(); cart.q = '';
@@ -1370,14 +1506,14 @@ document.addEventListener('keydown', e => {
   if (!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const now = Date.now(); if (now - typedAt > 60) typed = ''; typedAt = now;
     if (e.key.length === 1) typed += e.key;
-    else if (e.key === 'Enter' && typed.length >= 4) { e.preventDefault(); const code = typed; typed = ''; if (location.hash && location.hash !== '#sell') jump('sell'); if (handleCode(code) === false) unknownCode(latin(code)); }
+    else if (e.key === 'Enter' && typed.length >= 4) { e.preventDefault(); const code = typed; typed = ''; if (location.hash !== '#sell') jump('sell'); if (handleCode(code) === false) unknownCode(latin(code)); }
   }
 });
 /** Android back button: close what's open, then go to the sell screen, then leave. */
 window.clientproBack = () => {
   if (closeScanner) { closeScanner(); return true; }
   if ($('#sheetRoot').firstElementChild) { closeSheet(); return true; }
-  if (!locked() && location.hash && location.hash !== '#sell') { go('sell'); return true; }
+  if (!locked() && location.hash && location.hash !== '#home') { go('home'); return true; }
   return false;
 };
 $('#whoBtn').onclick = () => { const leave = () => { cart = null; keepCart(); setMe(null); closeSheet(); render(); }; cart && cart.lines.length ? ask('تبديل البائع؟', 'الفاتورة المفتوحة هتتلغي', 'بدّل', leave, false) : leave(); };
@@ -1385,7 +1521,7 @@ $('#settingsBtn').onclick = () => go('settings');
 
 // Home-screen icon drawn at runtime (no image files needed).
 try { const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d');
-  x.fillStyle = '#0f766e'; x.fillRect(0, 0, 180, 180); x.fillStyle = '#fff'; x.font = 'bold 96px Tahoma, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('₤', 90, 96);
+  x.fillStyle = '#0a8f4e'; x.fillRect(0, 0, 180, 180); x.fillStyle = '#fff'; x.font = 'bold 96px Tahoma, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('₤', 90, 96);
   $('#touchIcon').href = c.toDataURL('image/png'); } catch (e) {}
 render();
 </script>

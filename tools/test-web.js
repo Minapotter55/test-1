@@ -7,7 +7,7 @@ http.createServer((q,r)=>{const f=A+(q.url.split('?')[0]==='/'?'/index.html':q.u
 const U='http://localhost:8123/';const errs=[];const ok=(n,c,x='')=>{if(!c)bad++;console.log(c?'PASS':'FAIL',n,x)};
 (async()=>{
  let b=await chromium.launch();let p=await b.newPage({viewport:{width:390,height:844},locale:'ar-EG'});p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));
- await p.goto(U);await p.screenshot({path:S+'/a0.png'});await p.click('[data-act=demo]');
+ await p.goto(U);await p.screenshot({path:S+'/a0.png'});ok('opens on sell + add product', await p.isVisible('.big-act[data-go=sell]')&&await p.isVisible('.big-act[data-act=newProduct]'));await p.click('[data-act=demo]');
  const pics=await p.evaluate(async()=>{const o=db.offers;return {label:(await labelCard(db.products[3])).toDataURL(),bundle:(await offerCard(o[1])).toDataURL(),item:(await offerCard(o[0])).toDataURL(),label2:(await labelCard(db.products[5])).toDataURL()}});
  for(const k in pics)fs.writeFileSync(S+'/p_'+k+'.png',Buffer.from(pics[k].split(',')[1],'base64'));
  // typing and search
@@ -34,7 +34,7 @@ const U='http://localhost:8123/';const errs=[];const ok=(n,c,x='')=>{if(!c)bad++
  ok('3000 random operations add up',fz.n>500&&!fz.err.length,JSON.stringify(fz).slice(0,300));
  // a busy year: 1500 products, 300 customers, 30000 invoices
  const sp=await p.evaluate(()=>{const keep=db;db=Object.assign(blank(),JSON.parse(JSON.stringify(keep)));for(let i=0;i<1500;i++)db.products.push({id:'p'+i,name:'صنف '+i,code:String(5e7+i),cost:5,price:8,qty:9,low:3});for(let i=0;i<300;i++)db.customers.push({id:'c'+i,name:'عميل '+i,phone:''});for(let i=0;i<30000;i++)db.sales.push({id:'s'+i,no:i,date:new Date(Date.now()-i*1e6).toISOString(),type:i%3?'cash':'credit',customerId:i%3?'':'c'+i%300,items:[{pid:'p'+i%1500,name:'x',qty:1,price:8,cost:5}],discount:0,paid:i%3?8:0});balances=null;
-  const t={},time=(n,f)=>{const a=performance.now();f();t[n]=Math.round(performance.now()-a)};for(const r of['sell','customers','products','more','reports'])time(r,()=>jump(r));time('add',()=>{jump('sell');addToCart(db.products[9])});time('json',()=>JSON.stringify(db));db=keep;balances=null;cart=newCart();jump('sell');return t});
+  const t={},time=(n,f)=>{const a=performance.now();f();t[n]=Math.round(performance.now()-a)};for(const r of['home','sell','customers','products','expenses','more','reports'])time(r,()=>jump(r));time('add',()=>{jump('sell');addToCart(db.products[9])});time('json',()=>JSON.stringify(db));db=keep;balances=null;cart=newCart();jump('sell');return t});
  ok('fast with 30000 invoices',Object.entries(sp).every(([k,v])=>v<(k==='reports'?4000:700)),JSON.stringify(sp));
  // totals
  ok('tea+bundle+rice offers', await p.evaluate(()=>{cart=newCart();handleCode('20000004');handleCode('CPO:BOX100');handleCode('CPO:RICE10');return [cartSub(),cartDisc(),cartTotal()].join()})==='249,16.2,232.8'); // 60+75+72+42 ; 12+4.2
@@ -63,18 +63,23 @@ const U='http://localhost:8123/';const errs=[];const ok=(n,c,x='')=>{if(!c)bad++
  await p.click('#rNew');await p.fill('#pName','لبن');await p.fill('#pPrice','30');await p.fill('#pCost','25');await p.fill('#pQty','6');await p.click('#pSave');ok('new item arrives', await p.evaluate(()=>db.purchases.at(-1).name+db.purchases.at(-1).qty)==='لبن6'&&!!(await p.$('#rSave')));await p.click('.sheet [data-close]');
  await p.click('[data-go=customers]');await p.waitForTimeout(100);await p.screenshot({path:S+'/a14.png'});await p.click('[data-cust]');await p.waitForTimeout(100);const o1=await p.evaluate(()=>balanceOf(location.hash.split('-')[1]));await p.click('[data-act=payFor]');await p.click('.sheet [data-f="0.25"]');await p.click('#paySave');ok('quarter payment', Math.abs(await p.evaluate(()=>balanceOf(location.hash.split('-')[1]))-o1*.75)<.011);await p.screenshot({path:S+'/a15.png'});
  fs.writeFileSync(S+'/st.png',Buffer.from((await p.evaluate(async()=>(await statementCard(customer(location.hash.split('-')[1]))).toDataURL())).split(',')[1],'base64'));
+ // credit straight from the invoice: pick customer, pay some now
+ await p.click('[data-go=sell]');await p.evaluate(()=>{cart=newCart();render()});await p.click('[data-add]');await p.click('[data-act=finishCredit]');await p.click('[data-pick]');await p.fill('#crPaid','10');await p.click('#crOk');await p.waitForSelector('#nextSale');ok('credit sale with part paid', await p.evaluate(()=>{const s=db.sales.at(-1);return s.type==='credit'&&s.paid===10&&!!s.customerId}));await p.click('#nextSale');
+ await p.click('[data-go=home]');await p.click('.big-act[data-act=newProduct]');await p.fill('#pName','صنف أ');await p.fill('#pPrice','10');await p.click('#pMore');await p.waitForTimeout(150);ok('save and add another', await p.evaluate(()=>document.querySelector('#pName').value===''&&db.products.at(-1).name==='صنف أ'));await p.click('.sheet [data-close]');
  // users
  await p.click('#settingsBtn');await p.waitForTimeout(100);await p.click('[data-act=newUser]');await p.fill('#uName','مينا');await p.fill('#uPin','1234');await p.click('#uSave');const rec=await p.textContent('.sheet .big');await p.click('#recOk');
  await p.fill('#uName','كريم');await p.fill('#uPin','٥٦٧٨');await p.click('#uSave');await p.waitForTimeout(100);await p.click('#whoBtn');await p.waitForTimeout(100);await p.screenshot({path:S+'/a8.png'});
  ok('locked hides data', await p.evaluate(()=>locked()&&!document.querySelector('[data-add]')));
  await p.click('[data-login]:nth-child(2)');await p.fill('#lp','1111');ok('wrong pin', await p.evaluate(()=>locked()));await p.fill('#lp','5678');await p.waitForTimeout(150);
  ok('seller in', await p.evaluate(()=>me&&me.name==='كريم'));
- ok('seller blocked from reports', await p.evaluate(async()=>{location.hash='reports';await new Promise(r=>setTimeout(r,100));return !document.body.innerText.includes('صافي الربح')&&getComputedStyle(document.querySelector('[data-go=more]')).display==='none'}));
+ ok('seller blocked from reports', await p.evaluate(async()=>{location.hash='reports';await new Promise(r=>setTimeout(r,100));return !document.body.innerText.includes('صافي الربح')&&getComputedStyle(document.querySelector('[data-go=expenses]')).display==='none'}));
  await p.click('[data-go=products]');await p.waitForTimeout(100);ok('seller sees no cost', !(await p.innerText('#view')).includes('شراء'));
  await p.click('[data-go=sell]');await p.click('[data-add]');ok('no discount button', !(await p.$('[data-act=openDisc]')));await p.screenshot({path:S+'/a9.png'});await p.click('[data-act=finish]');await p.click('#nextSale');
  ok('sale has seller', await p.evaluate(()=>db.sales.at(-1).user)==='كريم');
  await p.click('#whoBtn');await p.click('[data-login]:nth-child(1)');await p.click('#lf');await p.fill('#rc',rec.trim());await p.click('#rcOk');await p.waitForTimeout(100);ok('recovery code', await p.evaluate(()=>me&&me.role==='owner'&&!!document.querySelector('#uPin')));
- await p.click('.sheet [data-close]');await p.click('[data-go=more]');await p.waitForTimeout(100);await p.screenshot({path:S+'/a10.png',fullPage:true});
+ await p.click('.sheet [data-close]');
+ await p.click('[data-go=expenses]');const e0=await p.evaluate(()=>db.expenses.length);await p.click('[data-expcat="كهرباء"]');await p.fill('#eAmt','1,250');await p.click('#eSave');ok('expense in 3 taps', await p.evaluate(()=>db.expenses.at(-1).cat+db.expenses.at(-1).amount+':'+db.expenses.length)==='كهرباء1250:'+(e0+1));await p.waitForTimeout(100);await p.screenshot({path:S+'/a16.png',fullPage:true});
+ await p.click('[data-go=home]');await p.click('[data-go=more]');await p.waitForTimeout(100);await p.screenshot({path:S+'/a10.png',fullPage:true});
  ok('mobile width', await p.evaluate(()=>document.documentElement.scrollWidth)===390);
  // hardware barcode reader with nothing focused, from another screen
  await p.evaluate(()=>{document.activeElement.blur();cart=newCart()});for(const k of '20000005')await p.keyboard.press(k);await p.keyboard.press('Enter');await p.waitForTimeout(100);
@@ -85,7 +90,7 @@ const U='http://localhost:8123/';const errs=[];const ok=(n,c,x='')=>{if(!c)bad++
  b=await chromium.launch({args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-video-capture='+S+'/cam.y4m']});
  p=await b.newPage({viewport:{width:390,height:844},locale:'ar-EG'});p.setDefaultTimeout(4000);p.on('pageerror',e=>errs.push(e.message));await p.goto(U);await p.evaluate(d=>{localStorage.setItem(KEY,d)},data);await p.reload();
  await p.evaluate(()=>{window.hits=[];const h=handleCode;handleCode=(c,q)=>{const r=h(c,q);hits.push(r);return r}});
- await p.click('[data-act=scan]');await p.waitForTimeout(2500);await p.screenshot({path:S+'/a11.png'});await p.waitForTimeout(8000);
+ await p.click('[data-act=homeScan]');await p.waitForTimeout(2500);await p.screenshot({path:S+'/a11.png'});await p.waitForTimeout(8000);
  const hits=await p.evaluate(()=>hits);ok('camera reads barcode + QR', hits.some(x=>/شاي/.test(x))&&hits.some(x=>/شنطة/.test(x))&&hits.some(x=>/صابون/.test(x)),JSON.stringify(hits));
  await p.click('#scClose');await p.waitForTimeout(100);await p.screenshot({path:S+'/a12.png'});
  await p.goto('file://'+S+'/one.html');ok('single file', await p.evaluate(()=>!!window.qrcode&&!!window.ZXingWASM&&!!db));

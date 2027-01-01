@@ -57,7 +57,7 @@ public class CashierTest {
         assertTodayCopyHas9Sales();
         try (ActivityScenario<MainActivity> app = ActivityScenario.launch(MainActivity.class)) {
             waitFor(app, "typeof demo === 'function' && db.sales.length === 9");
-            assertEquals("\"credit 1\"", js(app, "cart.type + ' ' + cart.lines.length"));
+            assertEquals("\"credit 1\"", js(app, "jump('sell'), cart.type + ' ' + cart.lines.length"));
             js(app, "scanToSell()");
             waitFor(app, "!!document.querySelector('.scanner') && document.querySelector('.scanner video').videoWidth > 0 && document.querySelector('.scanner .msg').textContent.includes('وجّه')");
             assertEquals("true", js(app, "clientproBack()"));
@@ -65,7 +65,7 @@ public class CashierTest {
             // The page process dying must not take the app or the data with it.
             app.onActivity(a -> a.web.loadUrl("chrome://crash"));
             Thread.sleep(3000);
-            waitFor(app, "typeof demo === 'function' && db.sales.length === 9 && cart.lines.length === 1");
+            waitFor(app, "typeof demo === 'function' && db.sales.length === 9 && (jump('sell'), cart.lines.length === 1)");
         }
     }
 
